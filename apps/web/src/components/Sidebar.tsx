@@ -300,6 +300,7 @@ import {
 } from "./sidebar/SidebarThreadFolderHeader";
 import { requestThreadFolderName } from "./ThreadFolderNameDialog";
 import { planThreadFolderReorder } from "./sidebar/threadFolderOrder";
+import { rememberThreadFolder, takeCreatedThreadFolderMoves } from "./sidebar/threadFolderPending";
 import {
   buildSidebarFolderDropTargets,
   projectFolderDropId,
@@ -1370,18 +1371,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       openProjectSettings(projectGroup);
     },
   );
-  const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
-    if (isMobile) setOpenMobile(false);
-    const [entry] = buildSidebarProjectPickerEntries({
-      groups: [group],
-      preferredProjectRef: resolveThreadActionProjectRef({
-        ...newThreadContext,
-        activeThread: newThreadContext.activeThread ?? undefined,
-      }),
-    });
-    const target = entry?.targetProject ?? group;
-    void handleNewThread(scopeProjectRef(target.environmentId, target.id));
-  });
+  const startThreadInProjectFolder = useStableCallback(
+    // With `folder`, the thread lands in that user folder once the server creates it.
+    (group: SidebarProjectSnapshot, folder?: string) => {
+      if (isMobile) setOpenMobile(false);
+      const [entry] = buildSidebarProjectPickerEntries({
+        groups: [group],
+        preferredProjectRef: resolveThreadActionProjectRef({
+          ...newThreadContext,
+          activeThread: newThreadContext.activeThread ?? undefined,
+        }),
+      });
+      const target = entry?.targetProject ?? group;
+      void handleNewThread(scopeProjectRef(target.environmentId, target.id)).then((started) => {
+        if (started === null || folder === undefined) return;
+        rememberThreadFolder(
+          scopedThreadKey(scopeThreadRef(target.environmentId, started.threadId)),
+          folder,
+        );
+      });
+    },
+  );
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -2934,6 +2944,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
   };
 
+  const startThreadInThreadFolder = useStableCallback((projectKey: string, path: string) => {
+    const group = projectFolders?.find((folder) => folder.group.projectKey === projectKey)?.group;
+    if (group !== undefined) startThreadInProjectFolder(group, path);
+  });
+  // A thread started from a folder row joins that folder once the server creates it.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tags threads started from a folder row once their server thread exists
+  useEffect(() => {
+    for (const { thread, folder } of takeCreatedThreadFolderMoves(
+      searchableThreads,
+      threadShellKey,
+    )) {
+      void moveToFolderWithToast([thread], folder);
+    }
+  }, [searchableThreads, moveToFolderWithToast]);
+
   const handleThreadFolderContextMenu = useStableCallback(
     (
       projectKey: string,
@@ -2967,6 +2992,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
+              {
+                id: "new-thread-in-folder",
+                label: gt("New thread in folder"),
+                icon: "message-square-plus",
+              },
               { id: "rename-folder", label: gt("Rename folder"), icon: "pencil" },
               { id: "ungroup-folder", label: gt("Ungroup folder"), icon: "folder" },
             ],
@@ -2975,6 +3005,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (clicked.value === "new-thread-in-folder") {
+          startThreadInThreadFolder(projectKey, path);
+          return;
+        }
         if (!checkThreadOperations(folderThreads)) return;
         const parent = threadFolderParent(path);
         if (clicked.value === "rename-folder") {
@@ -4058,6 +4092,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                     : threadFolderRowId(folder.group.projectKey, parentPath)
                                 }
                                 onToggle={toggleThreadFolder}
+                                onNewThread={startThreadInThreadFolder}
                                 onContextMenu={handleThreadFolderContextMenu}
                               />,
                             );

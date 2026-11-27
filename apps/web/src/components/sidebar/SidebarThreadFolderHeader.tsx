@@ -1,10 +1,13 @@
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { useSortable } from "@dnd-kit/sortable";
-import { ChevronDownIcon, FolderIcon } from "lucide-react";
+import { ChevronDownIcon, FolderIcon, SquarePenIcon } from "lucide-react";
+import { T, useGT, Var } from "gt-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
+import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { threadFolderDropId } from "./threadFolderDrop";
 
 /** Open/closed preference key for a user folder (by path) inside a project folder. */
@@ -44,6 +47,8 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
   threadCount: number;
   navigationParent: string;
   onToggle: (projectKey: string, path: string) => void;
+  /** Starts a thread in the project that lands in this folder. */
+  onNewThread: (projectKey: string, path: string) => void;
   onContextMenu: (
     projectKey: string,
     path: string,
@@ -51,7 +56,9 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
     source: ContextMenuSource,
   ) => void;
 }) {
+  const gt = useGT();
   const { projectKey, path, name, collapsed } = props;
+  const rowId = threadFolderRowId(projectKey, path);
   // A dragged thread dropped here moves into this folder.
   const { setNodeRef, isOver } = useSortable({
     id: threadFolderDropId(projectKey, path),
@@ -62,11 +69,14 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
     <li
       ref={setNodeRef}
       data-testid="sidebar-thread-folder"
-      className={cn("list-none", FOLDER_DEPTH_INDENT[Math.min(props.depth, 3)])}
+      className={cn(
+        "group/thread-folder relative list-none",
+        FOLDER_DEPTH_INDENT[Math.min(props.depth, 3)],
+      )}
     >
       <button
         type="button"
-        data-sidebar-row={threadFolderRowId(projectKey, path)}
+        data-sidebar-row={rowId}
         data-sidebar-parent={props.navigationParent}
         aria-expanded={!collapsed}
         onClick={() => props.onToggle(projectKey, path)}
@@ -87,10 +97,12 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
         <FolderIcon aria-hidden className="ml-2 size-3.5 shrink-0 text-sidebar-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground/85">{name}</span>
         {collapsed ? (
-          <span className="text-xs tabular-nums text-sidebar-muted-foreground">
+          <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/thread-folder:invisible group-has-[[data-sidebar-action-for]:focus]/thread-folder:invisible pointer-coarse:invisible">
             {props.threadCount}
           </span>
         ) : null}
+        {/* Room for the new-thread button while it shows. */}
+        <span className="hidden size-5 shrink-0 group-hover/thread-folder:block group-has-[[data-sidebar-action-for]:focus]/thread-folder:block pointer-coarse:block" />
         <ChevronDownIcon
           aria-hidden
           className={cn(
@@ -99,6 +111,27 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
           )}
         />
       </button>
+      {/* Left of the chevron, over the count, which hides on hover or focus. */}
+      <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/thread-folder:opacity-100 pointer-coarse:opacity-100">
+        <SharedTooltipTrigger
+          render={
+            <Button
+              data-sidebar-action-for={rowId}
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt("New thread in {folder}", { folder: name })}
+              onClick={() => props.onNewThread(projectKey, path)}
+            />
+          }
+          label={
+            <T>
+              New thread in <Var>{name}</Var>
+            </T>
+          }
+        >
+          <SquarePenIcon aria-hidden />
+        </SharedTooltipTrigger>
+      </span>
     </li>
   );
 });
