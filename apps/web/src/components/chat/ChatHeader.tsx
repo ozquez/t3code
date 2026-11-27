@@ -5,7 +5,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "~/contextMenuSource";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
@@ -13,10 +13,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
-import {
-  threadFolderName,
-  threadFolderSegments,
-} from "@t3tools/client-runtime/state/thread-folders";
+import { threadFolderSegments } from "@t3tools/client-runtime/state/thread-folders";
+import { resolveThreadFolderPath, usePendingThreadFolder } from "../sidebar/threadFolderPending";
 import {
   Fragment,
   memo,
@@ -102,7 +100,11 @@ export const ChatHeader = memo(function ChatHeader({
   // shown while folders are on.
   const sidebarFoldersEnabled = useClientSettings((settings) => settings.sidebarFoldersEnabled);
   const activeThreadTags = useQuietThreadShell(activeThreadRef)?.tags;
-  const activeFolderPath = sidebarFoldersEnabled ? threadFolderName(activeThreadTags) : null;
+  // A draft started from a folder row shows that folder until its thread carries the tag.
+  const pendingFolder = usePendingThreadFolder(scopedThreadKey(activeThreadRef));
+  const activeFolderPath = sidebarFoldersEnabled
+    ? resolveThreadFolderPath(activeThreadTags, pendingFolder)
+    : null;
   const activeFolderSegments =
     activeFolderPath === null ? [] : threadFolderSegments(activeFolderPath);
   const canOperateThread = useEnvironmentScope(

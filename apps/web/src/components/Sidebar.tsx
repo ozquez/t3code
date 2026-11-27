@@ -2964,7 +2964,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       searchableThreads,
       threadShellKey,
     )) {
-      void moveToFolderWithToast([thread], folder);
+      // A failed move forgets the folder, so the chat header stops showing it.
+      void moveToFolderWithToast([thread], folder).then((failed) => {
+        if (failed > 0) forgetThreadFolder(threadShellKey(thread));
+      });
     }
   }, [searchableThreads, moveToFolderWithToast]);
 
