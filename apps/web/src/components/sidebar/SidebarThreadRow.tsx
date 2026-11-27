@@ -51,7 +51,6 @@ import {
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
-  MessageSquareIcon,
   PinIcon,
   PinOffIcon,
   ShieldQuestionIcon,
@@ -275,6 +274,28 @@ function SidebarProviderStack(props: {
       })}
       <span className="relative z-10 inline-flex items-center">{current}</span>
     </span>
+  );
+}
+
+/** The thread's current provider icon, or an empty slot of its size while none is known. */
+function SidebarCurrentProviderIcon(props: {
+  thread: SidebarThreadSummary;
+  providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
+}) {
+  const stack = resolveThreadProviderStack(props.thread);
+  const entry = props.providerEntryByInstanceId.get(stack[stack.length - 1]!) ?? null;
+  if (entry === null) return <span className="size-3.5 shrink-0" />;
+  return (
+    <ProviderInstanceIcon
+      driverKind={entry.driverKind}
+      displayName={entry.displayName}
+      accentColor={entry.accentColor}
+      acpRegistryAgentId={entry.acpRegistryAgentId}
+      acpRegistryIconUrl={entry.acpRegistryIconUrl}
+      showBadge={shouldShowInstanceBadge(entry, props.providerEntryByInstanceId.values())}
+      size="compact"
+      iconClassName="opacity-70"
+    />
   );
 }
 
@@ -617,10 +638,10 @@ type SidebarThreadRowProps = {
   /** Levels of user folders it sits in inside its project folder; each indents the row. */
   folderDepth?: number | undefined;
   /**
-   * With Sidebar folders on, a folder-variant row leads with a thread icon where a folder row
-   * shows its folder icon, so threads and subfolders read as one level.
+   * With Sidebar folders on, a folder-variant row leads with its current provider's icon where
+   * a folder row shows its folder icon, so threads and subfolders read as one level.
    */
-  showThreadIcon?: boolean | undefined;
+  showLeadingProviderIcon?: boolean | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -1295,6 +1316,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   ) : null;
 
   const diff = latestRunDiff(thread);
+  // The leading provider icon replaces the trailing provider stack, so the provider shows once.
+  const leadingProviderIcon =
+    props.showLeadingProviderIcon === true &&
+    (variant === "folder" || variant === "folder-multiline");
   // Only the trailing icons would remain, so the row moves them to the title line instead.
   const metaLineEmpty =
     props.environmentLabel === null &&
@@ -1325,25 +1350,28 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           <span className="text-diff-deletion-foreground">−{formatDiffCount(diff.deletions)}</span>
         </span>
       ) : null}
-      <span
-        aria-hidden
-        className="pointer-events-none ml-auto inline-flex shrink-0 items-center gap-1"
-      >
+      {leadingProviderIcon ? null : (
+        <span
+          aria-hidden
+          className="pointer-events-none ml-auto inline-flex shrink-0 items-center gap-1"
+        >
+          <SidebarProviderStack
+            thread={thread}
+            providerEntryByInstanceId={props.providerEntryByInstanceId}
+          />
+        </span>
+      )}
+    </div>
+  );
+  const titleLineIcons =
+    metaLineEmpty && !leadingProviderIcon ? (
+      <span aria-hidden className="inline-flex shrink-0 items-center gap-1">
         <SidebarProviderStack
           thread={thread}
           providerEntryByInstanceId={props.providerEntryByInstanceId}
         />
       </span>
-    </div>
-  );
-  const titleLineIcons = metaLineEmpty ? (
-    <span aria-hidden className="inline-flex shrink-0 items-center gap-1">
-      <SidebarProviderStack
-        thread={thread}
-        providerEntryByInstanceId={props.providerEntryByInstanceId}
-      />
-    </span>
-  ) : null;
+    ) : null;
 
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
@@ -1380,7 +1408,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the project name, or with folder names past the thread icon.
-                inFolder && (props.showThreadIcon ? "ps-10" : "ps-9"),
+                inFolder && (leadingProviderIcon ? "ps-10" : "ps-9"),
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -1396,15 +1424,20 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           <div
             className={multiline ? "relative flex h-6 min-w-0 items-center gap-2.5" : "contents"}
           >
-            {inFolder && props.showThreadIcon ? (
+            {leadingProviderIcon ? (
               // In the row's start padding, where a folder row draws its folder icon.
-              <MessageSquareIcon
+              <span
                 aria-hidden
                 className={cn(
-                  "pointer-events-none absolute top-1/2 size-3.5 -translate-y-1/2 text-sidebar-muted-foreground",
+                  "pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center",
                   multiline ? "-start-5.5" : "start-4.5",
                 )}
-              />
+              >
+                <SidebarCurrentProviderIcon
+                  thread={thread}
+                  providerEntryByInstanceId={props.providerEntryByInstanceId}
+                />
+              </span>
             ) : null}
             {inFolder ? null : (
               <span

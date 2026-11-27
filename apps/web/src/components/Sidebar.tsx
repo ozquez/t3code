@@ -3935,7 +3935,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           folderDepth={folderDepth}
-                          showThreadIcon={sidebarFoldersEnabled && folderRow !== undefined}
+                          showLeadingProviderIcon={sidebarFoldersEnabled && folderRow !== undefined}
                           navigationParent={
                             folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"
