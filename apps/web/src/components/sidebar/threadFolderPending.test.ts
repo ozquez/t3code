@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { rememberThreadFolder, takeCreatedThreadFolderMoves } from "./threadFolderPending";
+import {
+  forgetThreadFolder,
+  rememberThreadFolder,
+  takeCreatedThreadFolderMoves,
+} from "./threadFolderPending";
 
 const keyOf = (thread: { key: string }) => thread.key;
 
@@ -21,5 +25,11 @@ describe("takeCreatedThreadFolderMoves", () => {
       takeCreatedThreadFolderMoves([{ key: "env:new-2", tags: ["folder:Data"] }], keyOf),
     ).toEqual([]);
     expect(takeCreatedThreadFolderMoves([{ key: "env:new-2", tags: [] }], keyOf)).toEqual([]);
+  });
+
+  it("forgets a folder when the same draft is started again outside folders", () => {
+    rememberThreadFolder("env:new-3", "Data");
+    forgetThreadFolder("env:new-3");
+    expect(takeCreatedThreadFolderMoves([{ key: "env:new-3", tags: [] }], keyOf)).toEqual([]);
   });
 });

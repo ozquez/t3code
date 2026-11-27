@@ -28,7 +28,8 @@ const holdStill = () => false;
 export const FOLDER_DROP_TARGET_CLASS_NAME = "bg-primary/10 ring-1 ring-inset ring-primary/50";
 
 // Scale classes, so each subfolder level indents one step.
-const FOLDER_DEPTH_INDENT = ["", "pl-4", "pl-8", "pl-12"] as const;
+// Thread rows indent one step past their folder (see SidebarThreadRow), with the same cap.
+const FOLDER_DEPTH_INDENT = ["", "pl-4", "pl-8", "pl-12", "pl-16"] as const;
 
 /**
  * A user folder or subfolder inside a boring sidebar project folder. It is a `folder:<path>`
@@ -71,7 +72,7 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
       data-testid="sidebar-thread-folder"
       className={cn(
         "group/thread-folder relative list-none",
-        FOLDER_DEPTH_INDENT[Math.min(props.depth, 3)],
+        FOLDER_DEPTH_INDENT[Math.min(props.depth, 4)],
       )}
     >
       <button

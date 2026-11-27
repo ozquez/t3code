@@ -522,7 +522,7 @@ type SortableThreadRowBag = Pick<
 >;
 
 // Scale classes, so each folder level indents the row by one step.
-const FOLDER_DEPTH_INDENT = ["pl-4", "pl-8", "pl-12", "pl-16"] as const;
+const FOLDER_DEPTH_INDENT = ["pl-4", "pl-8", "pl-12", "pl-16", "pl-20"] as const;
 
 export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
@@ -1384,7 +1384,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
-          props.folderDepth ? FOLDER_DEPTH_INDENT[Math.min(props.folderDepth, 4) - 1] : null,
+          props.folderDepth ? FOLDER_DEPTH_INDENT[Math.min(props.folderDepth, 5) - 1] : null,
           sortable?.isDragging && "relative z-20",
         )}
       >

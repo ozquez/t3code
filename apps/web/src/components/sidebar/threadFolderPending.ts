@@ -11,6 +11,10 @@ export function rememberThreadFolder(threadKey: string, folder: string) {
   pendingFolderByThreadKey.set(threadKey, folder);
 }
 
+export function forgetThreadFolder(threadKey: string) {
+  pendingFolderByThreadKey.delete(threadKey);
+}
+
 /** The created threads still to move into the folder they were started from; each is taken once. */
 export function takeCreatedThreadFolderMoves<
   T extends { readonly tags?: ReadonlyArray<string> | null | undefined },

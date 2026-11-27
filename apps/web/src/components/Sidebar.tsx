@@ -301,7 +301,11 @@ import {
 import { requestThreadFolderName } from "./ThreadFolderNameDialog";
 import { runThreadFolderMenuAction, threadFolderMenuState } from "./sidebar/threadFolderMenu";
 import { planThreadFolderReorder } from "./sidebar/threadFolderOrder";
-import { rememberThreadFolder, takeCreatedThreadFolderMoves } from "./sidebar/threadFolderPending";
+import {
+  forgetThreadFolder,
+  rememberThreadFolder,
+  takeCreatedThreadFolderMoves,
+} from "./sidebar/threadFolderPending";
 import {
   buildSidebarFolderDropTargets,
   projectFolderDropId,
@@ -1383,11 +1387,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       });
       const target = entry?.targetProject ?? group;
       void handleNewThread(scopeProjectRef(target.environmentId, target.id)).then((started) => {
-        if (started === null || folder === undefined) return;
-        rememberThreadFolder(
-          scopedThreadKey(scopeThreadRef(target.environmentId, started.threadId)),
-          folder,
-        );
+        if (started === null) return;
+        const threadKey = scopedThreadKey(scopeThreadRef(target.environmentId, started.threadId));
+        // A reused empty draft started from a folder before no longer goes there.
+        if (folder === undefined) {
+          forgetThreadFolder(threadKey);
+          return;
+        }
+        rememberThreadFolder(threadKey, folder);
       });
     },
   );
@@ -2337,7 +2344,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (drop === null || movedThread === undefined) return;
       if (!checkThreadOperations([movedThread])) return;
       void (async () => {
-        if (drop.kind === "move") await moveToFolderWithToast([movedThread], drop.folder);
+        if (drop.kind === "move" && (await moveToFolderWithToast([movedThread], drop.folder)) > 0) {
+          return;
+        }
         // Dropped on a folder row or among loose threads, it takes its folder's usual place.
         if (drop.folder !== null && drop.overThreadKey !== null) {
           await reorderInThreadFolder(movedThread, drop.folder, drop.overThreadKey);
@@ -2885,6 +2894,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }),
       );
     }
+    return failed;
   };
 
   // Puts `thread` at the place of `overKey` among the threads of `folder` in its project.
@@ -3112,9 +3122,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               // User folders live inside project folders, with Sidebar folders on.
               ...(sidebarFoldersEnabled && projectFolders !== null && threadProjectGroup
                 ? {
+                    // All the project's threads, so folders collapsed in the list are listed too.
                     folders: threadFolderMenuState(
                       thread,
-                      [...threadByKeyRef.current.values()].filter((candidate) =>
+                      searchableThreads.filter((candidate) =>
                         threadProjectGroup.memberProjectRefs.some(
                           (projectRef) =>
                             projectRef.environmentId === candidate.environmentId &&
