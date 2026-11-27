@@ -37,7 +37,7 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { memo, useCallback, useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useState, type ComponentProps } from "react";
 import { Platform, Pressable, Text as RNText, useWindowDimensions, View } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
@@ -79,6 +79,8 @@ import { useCanShareWithGuest } from "./useCanShareWithGuest";
 import {
   buildThreadListV2FolderMenuAction,
   threadListFolderCollapseKey,
+  threadListV2TreeInset,
+  threadListV2TreeMetrics,
   type ThreadListV2FolderPlacement,
 } from "./threadListFolders";
 import {
@@ -429,11 +431,60 @@ export const ThreadListV2ProjectFolderHeader = memo(
   },
 );
 
-const FOLDER_INDENT_STEP = 16;
+/** The body text's leading icon size and indent step, shared by folder and thread rows. */
+function useThreadListV2TreeMetrics() {
+  const { fontScale } = useWindowDimensions();
+  const body = useScaledTextRole("body");
+  return threadListV2TreeMetrics({ bodyFontSize: body.fontSize, fontScale });
+}
 
 /**
- * A user folder (a `folder:<path>` thread tag) inside a project. Tapping collapses it;
- * long-pressing offers Rename folder and Ungroup folder.
+ * The trailing expand control of a folder or of a thread with threads nested under it: the
+ * count while collapsed, then a chevron pointing down when open and right when closed.
+ */
+function ThreadListV2TreeDisclosure(props: {
+  readonly expanded: boolean;
+  readonly count: number;
+  readonly sidebarPane: boolean;
+  readonly selected?: boolean;
+}) {
+  return (
+    <View className="flex-row items-center gap-1.5">
+      {props.expanded ? null : (
+        <Text
+          className={cn(
+            "text-xs tabular-nums",
+            props.selected
+              ? selectedThreadRowColors.mutedForegroundClassName
+              : props.sidebarPane
+                ? "text-drawer-foreground-muted"
+                : "text-foreground-tertiary",
+          )}
+        >
+          {props.count}
+        </Text>
+      )}
+      <SymbolView
+        name="chevron.down"
+        size={12}
+        tintColorClassName={
+          props.selected
+            ? selectedThreadRowColors.mutedIconTintClassName
+            : props.sidebarPane
+              ? "accent-drawer-foreground-muted"
+              : "accent-foreground-muted"
+        }
+        type="monochrome"
+        style={{ transform: [{ rotate: props.expanded ? "0deg" : "-90deg" }] }}
+      />
+    </View>
+  );
+}
+
+/**
+ * A user folder (a `folder:<path>` thread tag) inside a project, on the thread rows' scale:
+ * same padding, body text and leading icon column, indented one icon per level. Tapping
+ * collapses it; long-pressing offers Rename folder and Ungroup folder.
  */
 export const ThreadListV2ThreadFolderRow = memo(function ThreadListV2ThreadFolderRow(props: {
   readonly projectKey: string;
@@ -449,6 +500,7 @@ export const ThreadListV2ThreadFolderRow = memo(function ThreadListV2ThreadFolde
   const gt = useGT();
   const { projectKey, path, onToggleCollapsed, onFolderAction } = props;
   const sidebarPane = props.pane === "sidebar";
+  const metrics = useThreadListV2TreeMetrics();
   const actions = useMemo<MenuAction[]>(
     () => [
       { id: "rename-folder", title: gt("Rename folder"), image: "pencil" },
@@ -471,95 +523,48 @@ export const ThreadListV2ThreadFolderRow = memo(function ThreadListV2ThreadFolde
         })}
         accessibilityState={{ expanded: props.expanded }}
         onPress={() => onToggleCollapsed(threadListFolderCollapseKey.folder(projectKey, path))}
-        className={cn("h-9 flex-row items-center gap-2", sidebarPane ? "px-3" : "px-5")}
-        style={({ pressed }) => ({
-          opacity: pressed ? 0.6 : 1,
-          paddingLeft: (sidebarPane ? 12 : 20) + props.depth * FOLDER_INDENT_STEP,
-        })}
-      >
-        <SymbolView
-          name="folder"
-          size={13}
-          tintColorClassName={
-            sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
-          }
-          type="monochrome"
-        />
-        <Text
-          numberOfLines={1}
-          className={cn(
-            "flex-1 text-sm",
-            sidebarPane ? "text-drawer-foreground" : "text-foreground-secondary",
-          )}
-        >
-          {props.name}
-        </Text>
-        {props.expanded ? null : (
-          <Text className="text-xs text-foreground-tertiary">{props.count}</Text>
+        className={cn(
+          "min-h-[44px] flex-row items-center",
+          sidebarPane ? "px-3 py-2.5" : THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
         )}
-        <SymbolView
-          name="chevron.down"
-          size={10}
-          tintColorClassName={
-            sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
-          }
-          type="monochrome"
-          style={{ transform: [{ rotate: props.expanded ? "0deg" : "-90deg" }] }}
-        />
+        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      >
+        <View
+          className="flex-1 flex-row items-center gap-2"
+          style={{ paddingLeft: threadListV2TreeInset(props.depth, metrics) }}
+        >
+          <View
+            className="items-center justify-center"
+            style={{ width: metrics.iconSize, height: metrics.iconSize }}
+          >
+            <SymbolView
+              name="folder.fill"
+              size={metrics.iconSize * 0.85}
+              tintColorClassName={
+                sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+              }
+              type="monochrome"
+            />
+          </View>
+          <Text
+            numberOfLines={1}
+            className={cn(
+              "flex-1 text-base font-t3-semibold",
+              sidebarPane ? "text-drawer-foreground" : "text-foreground",
+            )}
+          >
+            {props.name}
+          </Text>
+          <ThreadListV2TreeDisclosure
+            expanded={props.expanded}
+            count={props.count}
+            sidebarPane={sidebarPane}
+          />
+        </View>
       </Pressable>
     </Menu>
   );
 });
-
-/**
- * Indents a thread row by its folder depth and, for a thread with threads nested under it,
- * leads with a chevron that collapses them (and their count while collapsed).
- */
-export function ThreadListV2FolderIndent(props: {
-  readonly placement: ThreadListV2FolderPlacement;
-  readonly threadKey: string;
-  readonly title: string;
-  readonly onToggleCollapsed: (key: string) => void;
-  readonly children: ReactNode;
-}) {
-  const gt = useGT();
-  const { placement, threadKey, onToggleCollapsed } = props;
-  return (
-    <View
-      className="flex-row items-center"
-      style={{ paddingLeft: placement.depth * FOLDER_INDENT_STEP }}
-    >
-      <View className="w-6 items-center">
-        {placement.nestedCount > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              placement.nestedCollapsed
-                ? gt("Show threads started from {title}", { title: props.title })
-                : gt("Hide threads started from {title}", { title: props.title })
-            }
-            accessibilityState={{ expanded: !placement.nestedCollapsed }}
-            hitSlop={8}
-            onPress={() => onToggleCollapsed(threadListFolderCollapseKey.children(threadKey))}
-            className="items-center"
-          >
-            <SymbolView
-              name="chevron.down"
-              size={10}
-              tintColorClassName="accent-foreground-muted"
-              type="monochrome"
-              style={{ transform: [{ rotate: placement.nestedCollapsed ? "-90deg" : "0deg" }] }}
-            />
-            {placement.nestedCollapsed ? (
-              <Text className="text-2xs text-foreground-tertiary">{placement.nestedCount}</Text>
-            ) : null}
-          </Pressable>
-        ) : null}
-      </View>
-      <View className="flex-1">{props.children}</View>
-    </View>
-  );
-}
 
 export const ThreadListV2ShowMoreRow = memo(function ThreadListV2ShowMoreRow(props: {
   readonly pane?: "screen" | "sidebar";
@@ -971,11 +976,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly folderPlacement?: ThreadListV2FolderPlacement;
   /** Runs a Move to folder action; false for any other menu action. */
   readonly onFolderMenuAction?: (thread: EnvironmentThreadShell, action: string) => boolean;
+  /** With `folderPlacement`: collapses or expands the threads nested under this one. */
+  readonly onToggleFolderCollapsed?: (key: string) => void;
 }) {
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const titleTypography = useScaledTextRole("body");
   const metadataTypography = useScaledTextRole("label");
-  const projectIconSize = titleTypography.fontSize * 1.25 * fontScale;
+  const treeMetrics = threadListV2TreeMetrics({
+    bodyFontSize: titleTypography.fontSize,
+    fontScale,
+  });
+  const projectIconSize = treeMetrics.iconSize;
   const machineIconSize = metadataTypography.fontSize * fontScale;
   // Android's nonlinear system text scaling can differ from the fontScale estimate.
   const [androidTitleLineHeight, setTitleLineHeight] = useState(
@@ -995,6 +1006,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onRegenerateThreadTitle,
     onNewThreadOnBranch,
     onFolderMenuAction,
+    onToggleFolderCollapsed,
     onSettleThread,
     onSnoozeThread,
     onUnsnoozeThread,
@@ -1562,6 +1574,40 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       : primaryAction.swipeSnoozeHint;
 
   const titleTextInset = props.project ? projectIconSize + 8 : 0;
+  // In the folder tree, a thread steps in one icon per level, as folder rows do.
+  const treeInset =
+    folderPlacement === undefined ? 0 : threadListV2TreeInset(folderPlacement.depth, treeMetrics);
+  const nestedDisclosure =
+    folderPlacement !== undefined &&
+    folderPlacement.nestedCount > 0 &&
+    onToggleFolderCollapsed !== undefined ? (
+      <Pressable
+        // Padding cancelled by negative margin grows the touch target into the row padding.
+        className="-m-2.5 p-2.5"
+        accessibilityRole="button"
+        accessibilityLabel={
+          folderPlacement.nestedCollapsed
+            ? gt("Show threads started from {title}", { title: thread.title })
+            : gt("Hide threads started from {title}", { title: thread.title })
+        }
+        accessibilityState={{ expanded: !folderPlacement.nestedCollapsed }}
+        onPress={() =>
+          onToggleFolderCollapsed(
+            threadListFolderCollapseKey.children(`${thread.environmentId}:${thread.id}`),
+          )
+        }
+        // Handle long-press so opening the iOS row menu cannot also toggle on release.
+        onLongPress={() => undefined}
+        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      >
+        <ThreadListV2TreeDisclosure
+          expanded={!folderPlacement.nestedCollapsed}
+          count={folderPlacement.nestedCount}
+          sidebarPane={sidebarPane}
+          selected={selected}
+        />
+      </Pressable>
+    ) : null;
   const cardContent = (
     <>
       <View className="flex-row items-start gap-2">
@@ -1818,12 +1864,15 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             ) : null}
           </View>
         ) : null}
+        {nestedDisclosure}
       </View>
     </>
   );
 
   const fadedCardContent = recede ? (
-    <View style={{ opacity: 0.55 }}>{cardContent}</View>
+    <View style={{ opacity: 0.55, paddingLeft: treeInset }}>{cardContent}</View>
+  ) : treeInset > 0 ? (
+    <View style={{ paddingLeft: treeInset }}>{cardContent}</View>
   ) : (
     cardContent
   );
@@ -1856,7 +1905,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           <View>
             <View className={THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME}>{fadedCardContent}</View>
             {THREAD_LIST_V2_ROW_DIVIDERS && props.showTrailingDivider !== false ? (
-              <View className="ml-5 h-px bg-border-subtle" />
+              <View style={{ paddingLeft: treeInset }}>
+                <View className="ml-5 h-px bg-border-subtle" />
+              </View>
             ) : null}
           </View>
         )}

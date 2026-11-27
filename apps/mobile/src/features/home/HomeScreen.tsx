@@ -73,7 +73,6 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import {
-  ThreadListV2FolderIndent,
   ThreadListV2PendingRow,
   ThreadListV2ProjectFolderHeader,
   ThreadListV2Row,
@@ -584,7 +583,7 @@ export function HomeScreen(props: HomeScreenProps) {
       );
     }
     const thread = item.item.thread;
-    const row = (
+    return (
       <ThreadListV2Row
         pane={sidebarSurface ? "sidebar" : "screen"}
         selected={scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey}
@@ -642,7 +641,11 @@ export function HomeScreen(props: HomeScreenProps) {
         }
         {...(item.folder === undefined
           ? {}
-          : { folderPlacement: item.folder, onFolderMenuAction: runThreadFolderMenuAction })}
+          : {
+              folderPlacement: item.folder,
+              onFolderMenuAction: runThreadFolderMenuAction,
+              onToggleFolderCollapsed: toggleFolderCollapsed,
+            })}
         canMoveUp={item.canMoveUp}
         canMoveDown={item.canMoveDown}
         onSnoozeThread={handleSnoozeThread}
@@ -657,18 +660,6 @@ export function HomeScreen(props: HomeScreenProps) {
         simultaneousSwipeGesture={homeScrollGesture}
         activationKey={item.key}
       />
-    );
-    return item.folder === undefined ? (
-      row
-    ) : (
-      <ThreadListV2FolderIndent
-        placement={item.folder}
-        threadKey={scopedThreadKey(thread.environmentId, thread.id)}
-        title={thread.title}
-        onToggleCollapsed={toggleFolderCollapsed}
-      >
-        {row}
-      </ThreadListV2FolderIndent>
     );
   };
   const v2KeyExtractor = (item: ThreadListV2ListItem) => item.key;

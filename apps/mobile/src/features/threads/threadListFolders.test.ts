@@ -8,6 +8,8 @@ import {
   buildThreadListV2FolderMenuAction,
   groupThreadListV2Folders,
   threadListFolderCollapseKey,
+  threadListV2TreeInset,
+  threadListV2TreeMetrics,
 } from "./threadListFolders";
 
 const environmentId = EnvironmentId.make("environment-test");
@@ -196,5 +198,25 @@ describe("buildThreadListV2FolderMenuAction", () => {
     expect(
       buildThreadListV2FolderMenuAction({ ...placement, nested: true, currentFolder: null }),
     ).toBeNull();
+  });
+});
+
+describe("threadListV2TreeMetrics", () => {
+  it("sizes the leading icon from the body text and steps one icon plus its gap per level", () => {
+    expect(threadListV2TreeMetrics({ bodyFontSize: 16, fontScale: 1 })).toEqual({
+      iconSize: 20,
+      indentStep: 28,
+    });
+    expect(threadListV2TreeMetrics({ bodyFontSize: 16, fontScale: 1.5 })).toEqual({
+      iconSize: 30,
+      indentStep: 38,
+    });
+  });
+
+  it("indents folders and threads alike: a level's icon sits where its parent's label starts", () => {
+    const metrics = threadListV2TreeMetrics({ bodyFontSize: 16, fontScale: 1 });
+    expect(threadListV2TreeInset(0, metrics)).toBe(0);
+    expect(threadListV2TreeInset(1, metrics)).toBe(metrics.iconSize + 8);
+    expect(threadListV2TreeInset(3, metrics)).toBe(84);
   });
 });

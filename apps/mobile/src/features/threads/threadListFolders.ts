@@ -65,6 +65,29 @@ export const threadListFolderCollapseKey = {
   children: (threadKey: string) => `children:${threadKey}`,
 };
 
+/** Space between a tree row's leading icon and its label. */
+const TREE_ICON_GAP = 8;
+
+/**
+ * One scale for the folder tree: folder icons, thread project icons and their labels share
+ * the body text's icon size, so folders and threads line up in one column per level.
+ */
+export function threadListV2TreeMetrics(input: {
+  readonly bodyFontSize: number;
+  readonly fontScale: number;
+}): { readonly iconSize: number; readonly indentStep: number } {
+  const iconSize = input.bodyFontSize * 1.25 * input.fontScale;
+  return { iconSize, indentStep: iconSize + TREE_ICON_GAP };
+}
+
+/** How far a row at `depth` starts from its project's edge; one level is one icon and gap. */
+export function threadListV2TreeInset(
+  depth: number,
+  metrics: { readonly indentStep: number },
+): number {
+  return depth * metrics.indentStep;
+}
+
 const threadKeyOf = (thread: EnvironmentThreadShell) => `${thread.environmentId}:${thread.id}`;
 
 function nestParentKeyOf(thread: EnvironmentThreadShell): string | null {

@@ -62,7 +62,6 @@ import { useFabScroll } from "../home/FabScrollContext";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColumn";
 import {
-  ThreadListV2FolderIndent,
   ThreadListV2PendingRow,
   ThreadListV2ProjectFolderHeader,
   ThreadListV2Row,
@@ -471,7 +470,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       case "v2-thread": {
         const thread = item.item.thread;
         const scopeKey = scopedProjectKey(thread.environmentId, thread.projectId);
-        const row = (
+        return (
           <ThreadListV2Row
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
@@ -534,7 +533,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             }
             {...(item.folder === undefined
               ? {}
-              : { folderPlacement: item.folder, onFolderMenuAction: runThreadFolderMenuAction })}
+              : {
+                  folderPlacement: item.folder,
+                  onFolderMenuAction: runThreadFolderMenuAction,
+                  onToggleFolderCollapsed: toggleFolderCollapsed,
+                })}
             canMoveUp={item.canMoveUp}
             canMoveDown={item.canMoveDown}
             onSnoozeThread={snoozeThread}
@@ -548,18 +551,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onSwipeableWillOpen={handleSwipeableWillOpen}
             simultaneousSwipeGesture={sidebarScrollGesture}
           />
-        );
-        return item.folder === undefined ? (
-          row
-        ) : (
-          <ThreadListV2FolderIndent
-            placement={item.folder}
-            threadKey={scopedThreadKey(thread.environmentId, thread.id)}
-            title={thread.title}
-            onToggleCollapsed={toggleFolderCollapsed}
-          >
-            {row}
-          </ThreadListV2FolderIndent>
         );
       }
       case "v2-working-shelf":
