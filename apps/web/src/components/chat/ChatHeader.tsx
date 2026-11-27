@@ -12,7 +12,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, FolderIcon } from "lucide-react";
+import { threadFolderName } from "@t3tools/client-runtime/state/thread-folders";
 import {
   memo,
   useEffect,
@@ -43,6 +44,7 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
+import { useQuietThreadShell } from "../../state/entities";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -92,6 +94,10 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
+  // The sidebar folder (a `folder:<name>` tag) the thread sits in, shown while folders are on.
+  const sidebarFoldersEnabled = useClientSettings((settings) => settings.sidebarFoldersEnabled);
+  const activeThreadTags = useQuietThreadShell(activeThreadRef)?.tags;
+  const activeFolderName = sidebarFoldersEnabled ? threadFolderName(activeThreadTags) : null;
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -291,6 +297,22 @@ export const ChatHeader = memo(function ChatHeader({
                   variant="cap-aligned"
                 />
               </SharedTooltipTrigger>
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator>
+              <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+            </WorkspaceBreadcrumbSeparator>
+          </>
+        ) : null}
+        {activeFolderName !== null ? (
+          <>
+            <WorkspaceBreadcrumbItem className="shrink">
+              <span
+                data-testid="chat-header-thread-folder"
+                className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground"
+              >
+                <FolderIcon aria-hidden className="size-3.5 shrink-0" />
+                <WorkspaceBreadcrumbText>{activeFolderName}</WorkspaceBreadcrumbText>
+              </span>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
