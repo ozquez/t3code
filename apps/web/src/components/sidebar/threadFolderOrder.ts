@@ -30,3 +30,44 @@ export function planThreadFolderReorder(input: {
     assignments: planPinnedReorder({ orderedIds: order, keysById, movedId: movedKey }),
   };
 }
+
+interface FolderDragRow {
+  readonly key: string;
+  /** The user folder the row's thread sits in; null for a loose thread. */
+  readonly folder: string | null;
+  /** The row's layout box, without drag transforms. */
+  readonly rect: { readonly top: number; readonly height: number };
+}
+
+/**
+ * How far `item` slides while `active` is dragged over `over` (null: a folder or project row),
+ * previewing `planThreadFolderReorder`: within one user folder, the rows between the dragged
+ * thread's place and the target slide over by its height, so the gap opens where it lands.
+ */
+export function threadFolderReorderShift(input: {
+  readonly active: FolderDragRow;
+  readonly over: FolderDragRow | null;
+  readonly item: FolderDragRow;
+  /** Space between two rows. */
+  readonly gap: number;
+}): number {
+  const { active, over, item } = input;
+  if (
+    over === null ||
+    active.folder === null ||
+    over.folder !== active.folder ||
+    item.folder !== active.folder ||
+    item.key === active.key
+  ) {
+    return 0;
+  }
+  const travel = active.rect.height + input.gap;
+  const top = item.rect.top;
+  if (over.rect.top > active.rect.top && top > active.rect.top && top <= over.rect.top) {
+    return -travel;
+  }
+  if (over.rect.top < active.rect.top && top < active.rect.top && top >= over.rect.top) {
+    return travel;
+  }
+  return 0;
+}

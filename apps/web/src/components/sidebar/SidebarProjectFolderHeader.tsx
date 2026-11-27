@@ -4,7 +4,7 @@ import type { ContextMenuSource } from "@t3tools/contracts";
 import { ChevronDownIcon, SquarePenIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo } from "react";
-import { useDroppable } from "@dnd-kit/core";
+import { useSortable } from "@dnd-kit/sortable";
 
 import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -14,6 +14,7 @@ import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { FOLDER_DROP_TARGET_CLASS_NAME } from "./SidebarThreadFolderHeader";
 
 const FOLDER_DOT_CLASS_NAME = {
   attention: "bg-warning",
@@ -29,6 +30,11 @@ const FOLDER_DOT_LABEL = {
   working: msg(", working", { $context: "project folder status, read after its name" }),
 } as const;
 
+// The row never drags or moves; it is sortable only so a dragged row keeps its transform over it.
+const DROP_ROW_SORTABLE = { draggable: true, droppable: false } as const;
+const NO_DROP_ROW_SORTABLE = { draggable: true, droppable: true } as const;
+const holdStill = () => false;
+
 /** The folder's sidebar tree row; its thread rows name it as their parent. */
 export function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
@@ -42,6 +48,8 @@ export function sidebarFolderRowId(projectKey: string) {
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   /** Set with Sidebar folders on: a thread dropped here leaves its user folder. */
   dropId?: string | undefined;
+  /** A dragged thread would leave its user folder for this project's loose threads. */
+  isDropTarget?: boolean | undefined;
   group: SidebarProjectSnapshot;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
@@ -73,9 +81,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       )
     : null;
   const hasCount = collapsed && hiddenThreads.length > 0;
-  const { setNodeRef, isOver } = useDroppable({
+  const { setNodeRef, isOver } = useSortable({
     id: props.dropId ?? `${rowId}:no-drop`,
-    disabled: props.dropId === undefined,
+    disabled: props.dropId === undefined ? NO_DROP_ROW_SORTABLE : DROP_ROW_SORTABLE,
+    animateLayoutChanges: holdStill,
   });
   return (
     <li
@@ -98,7 +107,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         }}
         className={cn(
           "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          isOver && "bg-sidebar-row-hover ring-1 ring-inset ring-ring",
+          "transition-[background-color,box-shadow] duration-150",
+          (isOver || props.isDropTarget) && FOLDER_DROP_TARGET_CLASS_NAME,
         )}
       >
         <ProjectFavicon project={group} className="size-4 shrink-0" />

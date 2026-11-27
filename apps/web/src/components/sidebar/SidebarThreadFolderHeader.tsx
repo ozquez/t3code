@@ -1,5 +1,5 @@
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { useDroppable } from "@dnd-kit/core";
+import { useSortable } from "@dnd-kit/sortable";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
 import { memo } from "react";
 
@@ -17,6 +17,13 @@ export function threadFolderRowId(projectKey: string, path: string) {
   return `thread-folder:${projectKey}:${path}`;
 }
 
+// Folder rows never drag or move; they are sortable only so the dragged row keeps its transform.
+const FOLDER_ROW_SORTABLE_DISABLED = { draggable: true, droppable: false } as const;
+const holdStill = () => false;
+
+/** Highlight of a folder row a dragged thread would move into. */
+export const FOLDER_DROP_TARGET_CLASS_NAME = "bg-primary/10 ring-1 ring-inset ring-primary/50";
+
 // Scale classes, so each subfolder level indents one step.
 const FOLDER_DEPTH_INDENT = ["", "pl-4", "pl-8", "pl-12"] as const;
 
@@ -31,6 +38,8 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
   name: string;
   /** 0 for a top-level folder. */
   depth: number;
+  /** A dragged thread would move into this folder, whether over this row or one of its threads. */
+  isDropTarget: boolean;
   collapsed: boolean;
   threadCount: number;
   navigationParent: string;
@@ -44,7 +53,11 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
 }) {
   const { projectKey, path, name, collapsed } = props;
   // A dragged thread dropped here moves into this folder.
-  const { setNodeRef, isOver } = useDroppable({ id: threadFolderDropId(projectKey, path) });
+  const { setNodeRef, isOver } = useSortable({
+    id: threadFolderDropId(projectKey, path),
+    disabled: FOLDER_ROW_SORTABLE_DISABLED,
+    animateLayoutChanges: holdStill,
+  });
   return (
     <li
       ref={setNodeRef}
@@ -67,8 +80,8 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
           );
         }}
         className={cn(
-          "flex h-7 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          isOver && "bg-sidebar-row-hover ring-1 ring-inset ring-ring",
+          "flex h-7 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none transition-[background-color,box-shadow] duration-150 hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          (isOver || props.isDropTarget) && FOLDER_DROP_TARGET_CLASS_NAME,
         )}
       >
         <FolderIcon aria-hidden className="ml-2 size-3.5 shrink-0 text-sidebar-muted-foreground" />

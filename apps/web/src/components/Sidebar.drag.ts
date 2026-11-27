@@ -8,6 +8,7 @@ import {
   type SidebarListMarker,
   type SidebarSection,
 } from "./Sidebar.logic";
+import { threadFolderReorderShift } from "./sidebar/threadFolderOrder";
 
 const stationary = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
 const hidden = { ...stationary, scaleY: 0 };
@@ -247,5 +248,41 @@ export function createSidebarSortingStrategy(input: {
     return transforms === null
       ? verticalListSortingStrategy(args)
       : (transforms[args.index] ?? stationary);
+  };
+}
+
+/**
+ * Sorting with Sidebar folders on: while a thread is dragged over another thread of its user
+ * folder, the rows in between slide over to open its landing place; everything else holds
+ * still, since a drop on a folder or project row only changes the thread's folder.
+ */
+export function createSidebarFolderSortingStrategy(input: {
+  /** The sortable ids, in the order the rects arrive. */
+  ids: readonly string[];
+  /** The user folder of a thread row (null: loose); undefined for any other row. */
+  folderOf: (id: string) => string | null | undefined;
+  enabled: boolean;
+  gap?: number;
+}): SortingStrategy {
+  if (!input.enabled) return () => stationary;
+  const rowAt = (rects: Layout["rects"], index: number) => {
+    const key = input.ids[index];
+    const rect = rects[index];
+    const folder = key === undefined ? undefined : input.folderOf(key);
+    return key === undefined || rect === undefined || folder === undefined
+      ? null
+      : { key, folder, rect };
+  };
+  return ({ rects, activeIndex, overIndex, index }) => {
+    const active = rowAt(rects, activeIndex);
+    const item = rowAt(rects, index);
+    if (active === null || item === null) return stationary;
+    const y = threadFolderReorderShift({
+      active,
+      over: rowAt(rects, overIndex),
+      item,
+      gap: input.gap ?? 1,
+    });
+    return y === 0 ? stationary : { ...stationary, y };
   };
 }

@@ -229,6 +229,7 @@ import {
 } from "./Sidebar.logic";
 import {
   createSidebarCollisionDetection,
+  createSidebarFolderSortingStrategy,
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
 } from "./Sidebar.drag";
@@ -1167,6 +1168,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readonly activationY: number | null;
     readonly targetSection: SidebarSection | null;
     readonly contextDrag: boolean;
+    /** With Sidebar folders on, the folder (null: none) of the project the drop moves into. */
+    readonly folderTarget?: { readonly projectKey: string; readonly folder: string | null } | null;
   } | null>(null);
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
@@ -1888,6 +1891,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
   const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
+  // With Sidebar folders on, a thread dragged inside the list follows the pointer and its
+  // folder's rows make room; out of the list it turns into the chat context preview.
+  const folderDragFollowsPointer =
+    folderDropTargets !== null &&
+    dragState !== null &&
+    !dragState.contextDrag &&
+    folderDropTargets.has(dragState.activeKey);
+  const rowsContextDrag = isContextDrag && !folderDragFollowsPointer;
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
@@ -2196,13 +2207,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = event.over
       ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
       : null;
+    // The folder row a move lands in lights up, also while hovering one of its threads.
+    const folderDrop =
+      folderDropTargets !== null && event.over
+        ? resolveSidebarFolderDrop(
+            folderDropTargets,
+            String(event.active.id),
+            String(event.over.id),
+          )
+        : null;
+    const overTarget = event.over ? folderDropTargets?.get(String(event.over.id)) : undefined;
+    const folderTarget =
+      folderDrop?.kind === "move" && overTarget !== undefined
+        ? { projectKey: overTarget.projectKey, folder: folderDrop.folder }
+        : null;
     setDragState((current) =>
       current === null || current.activeKey !== String(event.active.id)
         ? current
-        : { ...current, targetSection: target?.section ?? null },
+        : { ...current, targetSection: target?.section ?? null, folderTarget },
     );
   };
-  const sortableIds = sidebarListItems.map(sidebarListItemId);
+  // With Sidebar folders on, folder and project rows are sortable too, so a dragged row keeps
+  // following the pointer over them (dnd-kit drops the drag transform over other droppables).
+  const sortableIds = [
+    ...sidebarListItems.map(sidebarListItemId),
+    ...(folderDropTargets === null
+      ? []
+      : [...folderDropTargets].flatMap(([id, target]) => (target.threadKey === null ? [id] : []))),
+  ];
   // Keep non-drag orders constant to preserve sorting strategy and row identity during streaming.
   const { settledOrder: draggedSettledOrder, activeOrder: draggedActiveOrder } =
     dragState === null
@@ -2214,18 +2246,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           activeThreads,
           workingShelfEnabled,
         });
-  const sidebarSortingStrategy = createSidebarSortingStrategy({
-    items: sidebarListItems,
-    // Folder drags drop onto a row instead of reordering, so the other rows hold still.
-    enabled: !isContextDrag && folderDropTargets === null,
-    boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
-    settledOrder: draggedSettledOrder,
-    ...(draggedActiveOrder === undefined ? {} : { activeOrder: draggedActiveOrder }),
-    settledExpanded: settledShelfExpanded,
-    settledVisibleCount,
-    routeThreadKey: routeRowThreadKey,
-    snoozedThreadCount: snoozedThreads.length,
-  });
+  const sidebarSortingStrategy =
+    folderDropTargets !== null
+      ? createSidebarFolderSortingStrategy({
+          ids: sortableIds,
+          folderOf: (id) => {
+            const target = folderDropTargets.get(id);
+            return target === undefined || target.threadKey === null ? undefined : target.folder;
+          },
+          enabled: folderDragFollowsPointer,
+        })
+      : createSidebarSortingStrategy({
+          items: sidebarListItems,
+          enabled: !isContextDrag,
+          boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
+          settledOrder: draggedSettledOrder,
+          ...(draggedActiveOrder === undefined ? {} : { activeOrder: draggedActiveOrder }),
+          settledExpanded: settledShelfExpanded,
+          settledVisibleCount,
+          routeThreadKey: routeRowThreadKey,
+          snoozedThreadCount: snoozedThreads.length,
+        });
   const draggedThreadKey = dragState?.activeKey;
   const draggedFromSection = dragState?.activeSection;
   const dragActivationY = dragState?.activationY;
@@ -3851,7 +3892,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <SortableThreadRow
                           key={threadKey}
                           sortableId={threadKey}
-                          contextDrag={isContextDrag}
+                          contextDrag={rowsContextDrag}
                           sortableDisabled={
                             renamingThreadKey === threadKey ||
                             !draggableThreadKeys.has(threadKey) ||
@@ -3967,6 +4008,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           items.push(
                             <SidebarProjectFolderHeader
                               key={`project-folder:${folder.group.projectKey}`}
+                              isDropTarget={
+                                dragState?.folderTarget?.projectKey === folder.group.projectKey &&
+                                dragState.folderTarget.folder === null
+                              }
                               dropId={
                                 folderDropTargets === null
                                   ? undefined
@@ -4000,6 +4045,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 path={row.path}
                                 name={row.name}
                                 depth={row.depth}
+                                isDropTarget={
+                                  dragState?.folderTarget?.projectKey === folder.group.projectKey &&
+                                  dragState.folderTarget.folder === row.path
+                                }
                                 collapsed={row.collapsed}
                                 threadCount={row.threadCount}
                                 navigationParent={

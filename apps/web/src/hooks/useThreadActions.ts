@@ -826,20 +826,21 @@ export function useThreadActions() {
     }>,
     folder: string | null,
   ) => {
-    let failed = 0;
-    for (const thread of threads) {
-      for (const change of planThreadFolderMove(thread.tags, folder)) {
-        const result = await setThreadTagMutation({
-          environmentId: thread.environmentId,
-          input: { threadId: thread.id, tag: change.tag, tagged: change.tagged },
-        });
-        if (result._tag !== "Success") {
-          failed += 1;
-          break;
-        }
-      }
-    }
-    return failed;
+    // Sent together, so every optimistic tag change shows in one step and the rows move once.
+    const outcomes = await Promise.all(
+      threads.map(async (thread) => {
+        const results = await Promise.all(
+          planThreadFolderMove(thread.tags, folder).map((change) =>
+            setThreadTagMutation({
+              environmentId: thread.environmentId,
+              input: { threadId: thread.id, tag: change.tag, tagged: change.tagged },
+            }),
+          ),
+        );
+        return results.every((result) => result._tag === "Success");
+      }),
+    );
+    return outcomes.filter((moved) => !moved).length;
   };
 
   const pinThread = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {

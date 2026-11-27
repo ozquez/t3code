@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { planThreadFolderReorder } from "./threadFolderOrder";
+import { planThreadFolderReorder, threadFolderReorderShift } from "./threadFolderOrder";
 
 describe("planThreadFolderReorder", () => {
   it("moves a thread down onto a later thread, landing after it", () => {
@@ -69,5 +69,39 @@ describe("planThreadFolderReorder", () => {
     const input = { orderedKeys: ["a", "b"], keysById: new Map<string, string>() };
     expect(planThreadFolderReorder({ ...input, movedKey: "a", overKey: "a" })).toBeNull();
     expect(planThreadFolderReorder({ ...input, movedKey: "a", overKey: "z" })).toBeNull();
+  });
+});
+
+describe("threadFolderReorderShift", () => {
+  // Folder "A": a1, a2, a3 (36px rows, 1px apart); then folder "B": b1.
+  const rect = (top: number) => ({ top, height: 36 });
+  const rows = [
+    { key: "a1", folder: "A", rect: rect(0) },
+    { key: "a2", folder: "A", rect: rect(37) },
+    { key: "a3", folder: "A", rect: rect(74) },
+    { key: "b1", folder: "B", rect: rect(148) },
+  ];
+  const shifts = (active: string, over: string | null) =>
+    rows.map(({ key, rect: itemRect }) =>
+      threadFolderReorderShift({
+        active: rows.find((row) => row.key === active)!,
+        over: rows.find((row) => row.key === over) ?? null,
+        item: { ...rows.find((row) => row.key === key)!, rect: itemRect },
+        gap: 1,
+      }),
+    );
+
+  it("slides the rows a dragged thread passes on its way down up by its height", () => {
+    expect(shifts("a1", "a3")).toEqual([0, -37, -37, 0]);
+  });
+
+  it("slides the rows a dragged thread passes on its way up down by its height", () => {
+    expect(shifts("a3", "a2")).toEqual([0, 37, 0, 0]);
+  });
+
+  it("holds every row still over its own place, another folder, or a folder row", () => {
+    expect(shifts("a2", "a2")).toEqual([0, 0, 0, 0]);
+    expect(shifts("a1", "b1")).toEqual([0, 0, 0, 0]);
+    expect(shifts("a1", null)).toEqual([0, 0, 0, 0]);
   });
 });
