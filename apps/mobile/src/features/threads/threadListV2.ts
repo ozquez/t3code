@@ -602,6 +602,7 @@ function folderPlacementsAreEqual(
 ): boolean {
   if (previous === undefined || next === undefined) return previous === next;
   return (
+    previous.projectKey === next.projectKey &&
     previous.depth === next.depth &&
     previous.nestedCount === next.nestedCount &&
     previous.nestedCollapsed === next.nestedCollapsed &&

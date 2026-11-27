@@ -33,6 +33,7 @@ import {
   useWindowDimensions,
   View,
   type ScrollViewProps,
+  type ViewInstance,
   type GestureResponderEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -73,6 +74,7 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import {
+  ThreadListV2LiftedThread,
   ThreadListV2PendingRow,
   ThreadListV2ProjectFolderHeader,
   ThreadListV2Row,
@@ -83,6 +85,10 @@ import {
   ThreadListV2WorkingShelfHeader,
 } from "../threads/thread-list-v2-items";
 import { useThreadListActions } from "./useThreadListActions";
+import {
+  ThreadFolderDragProvider,
+  useThreadFolderDragController,
+} from "../threads/threadFolderDrag";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
@@ -484,6 +490,37 @@ export function HomeScreen(props: HomeScreenProps) {
     onSelectThread(thread);
   };
   useThreadJumpShortcuts(threadListV2Items, selectThread, props.onSelectPendingTask);
+  // With Sidebar folders on, rows lift to move between folders (see threadFolderDrag).
+  const listContainerRef = useRef<ViewInstance>(null);
+  const threadByFolderKey = (threadKey: string) =>
+    props.threads.find((thread) => scopedThreadKey(thread.environmentId, thread.id) === threadKey);
+  const folderDrag = useThreadFolderDragController({
+    rows: sidebarFoldersEnabled ? threadListV2Items : null,
+    listRef,
+    containerRef: listContainerRef,
+    minScrollOffset: Platform.OS === "ios" ? -contentTopInset : 0,
+    onDrop: (threadKey, drop) => {
+      // A drop on a thread of its own folder would reorder it; mobile does not reorder yet.
+      if (drop.kind !== "move") return;
+      const thread = threadByFolderKey(threadKey);
+      if (thread === undefined) return;
+      runThreadFolderMenuAction(
+        thread,
+        drop.folder === null ? "folder-remove" : `folder-move:${drop.folder}`,
+      );
+    },
+    renderLifted: (threadKey) => {
+      const thread = threadByFolderKey(threadKey);
+      return thread === undefined ? null : (
+        <ThreadListV2LiftedThread
+          thread={thread}
+          project={
+            projectByKey.get(scopedProjectKey(thread.environmentId, thread.projectId)) ?? null
+          }
+        />
+      );
+    },
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on those rows
   useEffect(() => {
     if (swipeEnabled) activateVisibleRows(threadListV2Items);
@@ -829,76 +866,85 @@ export function HomeScreen(props: HomeScreenProps) {
   return (
     <View className={containerClassName}>
       <ScreenContent surface="screen">
-        <View className={cn("flex-1", Platform.OS !== "android" && contentBackground)}>
-          <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
-            <GestureDetector gesture={homeScrollGesture}>
-              <AnimatedLegendList
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                ref={listRef}
-                onLoad={() => {
-                  settleLaunchSplashHomeRows();
-                  activateVisibleRows(threadListV2Items);
-                }}
-                onTouchStart={(event) => trackListTouches(event, true)}
-                onTouchEnd={(event) => trackListTouches(event, false)}
-                onTouchCancel={(event) => trackListTouches(event, false)}
-                renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}
-                data={threadListV2Items}
-                renderItem={renderV2Item}
-                keyExtractor={v2KeyExtractor}
-                getItemType={(item) => item.type}
-                itemsAreEqual={threadListV2ListItemsAreEqual}
-                estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
-                drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
-                recycleItems
-                extraData={v2ExtraData}
-                ListHeaderComponent={v2ListHeader}
-                // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
-                ListHeaderComponentStyle={{ zIndex: 1 }}
-                ListFooterComponent={
-                  settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
-                    <ThreadListV2ShowMoreRow
-                      hiddenCount={threadListV2Layout.hiddenSettledCount}
-                      {...(olderSettledShelf.loading
-                        ? { state: "loading" as const }
-                        : olderSettledShelf.failed
-                          ? { state: "failed" as const }
-                          : {})}
-                      onPress={() => {
-                        olderSettledShelf.retry();
-                        showMoreSettled();
-                      }}
-                    />
-                  ) : null
-                }
-                ListEmptyComponent={v2ListEmpty}
-                style={{ flex: 1 }}
-                automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
-                contentInsetAdjustmentBehavior="never"
-                contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
-                initialScrollOffset={
-                  initialScrollOffset > 0 ? initialScrollOffset - contentTopInset : undefined
-                }
-                showsVerticalScrollIndicator={false}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                scrollEventThrottle={16}
-                contentContainerStyle={{
-                  paddingLeft:
-                    (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-                  paddingRight:
-                    (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-                  paddingBottom:
-                    Platform.OS === "ios"
-                      ? iosBottomClearance
-                      : (workspace?.bottomClearance ??
-                        Math.max(insets.bottom, 16) +
-                          (Platform.OS === "android" ? fabClearance : 88)),
-                }}
-              />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
+        <View
+          ref={listContainerRef}
+          className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
+        >
+          <ThreadFolderDragProvider value={folderDrag.contextValue}>
+            <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
+              <GestureDetector gesture={homeScrollGesture}>
+                <AnimatedLegendList
+                  itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                  ref={listRef}
+                  onLoad={() => {
+                    settleLaunchSplashHomeRows();
+                    activateVisibleRows(threadListV2Items);
+                  }}
+                  onTouchStart={(event) => trackListTouches(event, true)}
+                  onTouchEnd={(event) => trackListTouches(event, false)}
+                  onTouchCancel={(event) => trackListTouches(event, false)}
+                  renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}
+                  data={threadListV2Items}
+                  renderItem={renderV2Item}
+                  keyExtractor={v2KeyExtractor}
+                  getItemType={(item) => item.type}
+                  itemsAreEqual={threadListV2ListItemsAreEqual}
+                  estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
+                  drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
+                  recycleItems
+                  extraData={v2ExtraData}
+                  ListHeaderComponent={v2ListHeader}
+                  // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
+                  ListHeaderComponentStyle={{ zIndex: 1 }}
+                  ListFooterComponent={
+                    settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
+                      <ThreadListV2ShowMoreRow
+                        hiddenCount={threadListV2Layout.hiddenSettledCount}
+                        {...(olderSettledShelf.loading
+                          ? { state: "loading" as const }
+                          : olderSettledShelf.failed
+                            ? { state: "failed" as const }
+                            : {})}
+                        onPress={() => {
+                          olderSettledShelf.retry();
+                          showMoreSettled();
+                        }}
+                      />
+                    ) : null
+                  }
+                  ListEmptyComponent={v2ListEmpty}
+                  style={{ flex: 1 }}
+                  automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
+                  contentInsetAdjustmentBehavior="never"
+                  contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+                  initialScrollOffset={
+                    initialScrollOffset > 0 ? initialScrollOffset - contentTopInset : undefined
+                  }
+                  showsVerticalScrollIndicator={false}
+                  keyboardDismissMode="on-drag"
+                  keyboardShouldPersistTaps="handled"
+                  {...scrollGateHandlers}
+                  scrollEnabled={!folderDrag.dragging}
+                  scrollEventThrottle={16}
+                  contentContainerStyle={{
+                    paddingLeft:
+                      (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+                    paddingRight:
+                      (contentSideInsets?.right ?? 0) +
+                      (sidebarSurface ? 8 : 0) +
+                      androidListGutter,
+                    paddingBottom:
+                      Platform.OS === "ios"
+                        ? iosBottomClearance
+                        : (workspace?.bottomClearance ??
+                          Math.max(insets.bottom, 16) +
+                            (Platform.OS === "android" ? fabClearance : 88)),
+                  }}
+                />
+              </GestureDetector>
+            </SwipeableScrollGateProvider>
+          </ThreadFolderDragProvider>
+          {folderDrag.overlay}
         </View>
       </ScreenContent>
     </View>

@@ -316,7 +316,7 @@ import {
   buildSidebarFolderDropTargets,
   projectFolderDropId,
   resolveSidebarFolderDrop,
-} from "./sidebar/threadFolderDrop";
+} from "@t3tools/client-runtime/state/thread-folder-drop";
 import {
   buildThreadFolderTree,
   flattenThreadFolderTree,

@@ -7,6 +7,12 @@ import {
   threadFolderName,
   threadFolderNames,
 } from "@t3tools/client-runtime/state/thread-folders";
+import {
+  projectFolderDropId,
+  resolveSidebarFolderDrop,
+  threadFolderDropId,
+  type SidebarFolderDropTarget,
+} from "@t3tools/client-runtime/state/thread-folder-drop";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -17,6 +23,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-nesting";
 import { sortThreadFolderMembers } from "@t3tools/client-runtime/state/thread-sort";
 
+import type { ThreadListV2ListItem } from "./threadListV2";
+
 /**
  * Sidebar folders on mobile: active threads grouped by project, then by user folders
  * (`folder:<path>` tags), with threads launched or forked from another listed under it.
@@ -24,6 +32,8 @@ import { sortThreadFolderMembers } from "@t3tools/client-runtime/state/thread-so
 
 /** Where a thread row sits in the folder tree; set only with Sidebar folders on. */
 export interface ThreadListV2FolderPlacement {
+  /** The project folder it is listed in. */
+  readonly projectKey: string;
   /** Indent levels inside its project. */
   readonly depth: number;
   /** Threads nested under it at any depth. */
@@ -146,11 +156,12 @@ export function groupThreadListV2Folders<
     const folderPaths = threadFolderNames(project.threads).join("\n");
     const threadRow = (
       thread: EnvironmentThreadShell,
-      placement: Omit<ThreadListV2FolderPlacement, "folderPaths" | "currentFolder">,
+      placement: Omit<ThreadListV2FolderPlacement, "projectKey" | "folderPaths" | "currentFolder">,
     ): FolderGroupRow<TItem> => ({
       ...itemByThread.get(thread)!,
       folder: {
         ...placement,
+        projectKey,
         folderPaths,
         currentFolder: threadFolderName(thread.tags),
       },
@@ -240,4 +251,70 @@ export function buildThreadListV2FolderMenuAction(
           ]),
     ],
   };
+}
+
+/**
+ * The drop id a row of the folder tree answers to while a thread is dragged (see
+ * `resolveSidebarFolderDrop`): a project or folder row, or a thread row by its thread key.
+ * Null for rows that take no drop, such as threads listed under another thread.
+ */
+export function threadListV2FolderDropIdOf(row: ThreadListV2ListItem): string | null {
+  switch (row.type) {
+    case "v2-project-folder":
+      return projectFolderDropId(row.projectKey);
+    case "v2-thread-folder":
+      return threadFolderDropId(row.projectKey, row.path);
+    case "v2-thread":
+      return row.folder === undefined || row.folder.nested ? null : threadKeyOf(row.item.thread);
+    default:
+      return null;
+  }
+}
+
+/** Drop targets of the listed folder tree, keyed by `threadListV2FolderDropIdOf`. */
+export function buildThreadListV2FolderDropTargets(
+  rows: ReadonlyArray<ThreadListV2ListItem>,
+): ReadonlyMap<string, SidebarFolderDropTarget> {
+  const targets = new Map<string, SidebarFolderDropTarget>();
+  for (const row of rows) {
+    const id = threadListV2FolderDropIdOf(row);
+    if (id === null) continue;
+    if (row.type === "v2-project-folder") {
+      targets.set(id, { projectKey: row.projectKey, folder: null, threadKey: null });
+    } else if (row.type === "v2-thread-folder") {
+      targets.set(id, { projectKey: row.projectKey, folder: row.path, threadKey: null });
+    } else if (row.type === "v2-thread" && row.folder !== undefined) {
+      targets.set(id, {
+        projectKey: row.folder.projectKey,
+        folder: row.folder.currentFolder,
+        threadKey: id,
+      });
+    }
+  }
+  return targets;
+}
+
+/**
+ * The folder or project row that lights up while `activeKey` hovers `overId`: the one a move
+ * lands in, also over one of its threads. Null when the drop would move nothing.
+ */
+export function resolveThreadListV2FolderDropHighlight(
+  targets: ReadonlyMap<string, SidebarFolderDropTarget>,
+  activeKey: string,
+  overId: string,
+): string | null {
+  const drop = resolveSidebarFolderDrop(targets, activeKey, overId);
+  const target = targets.get(overId);
+  if (drop?.kind !== "move" || target === undefined) return null;
+  return drop.folder === null
+    ? projectFolderDropId(target.projectKey)
+    : threadFolderDropId(target.projectKey, drop.folder);
+}
+
+/** The id of the measured row under `y`, or null above, below or between rows. */
+export function threadListV2RowAt(
+  rows: ReadonlyArray<{ readonly id: string; readonly top: number; readonly height: number }>,
+  y: number,
+): string | null {
+  return rows.find((row) => y >= row.top && y < row.top + row.height)?.id ?? null;
 }

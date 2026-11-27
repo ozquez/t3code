@@ -1,12 +1,21 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  projectFolderDropId,
+  resolveSidebarFolderDrop,
+  threadFolderDropId,
+} from "@t3tools/client-runtime/state/thread-folder-drop";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadShellFixture } from "../../test-fixtures";
 import type { ThreadListV2ListItem, ThreadListV2ThreadListItem } from "./threadListV2";
 import {
+  buildThreadListV2FolderDropTargets,
   buildThreadListV2FolderMenuAction,
   groupThreadListV2Folders,
+  resolveThreadListV2FolderDropHighlight,
+  threadListV2FolderDropIdOf,
+  threadListV2RowAt,
   threadListFolderCollapseKey,
   threadListV2TreeInset,
   threadListV2TreeMetrics,
@@ -164,6 +173,7 @@ describe("groupThreadListV2Folders", () => {
 
 describe("buildThreadListV2FolderMenuAction", () => {
   const placement = {
+    projectKey: "scope:a",
     depth: 1,
     nestedCount: 0,
     nestedCollapsed: false,
@@ -218,5 +228,109 @@ describe("threadListV2TreeMetrics", () => {
     expect(threadListV2TreeInset(0, metrics)).toBe(0);
     expect(threadListV2TreeInset(1, metrics)).toBe(metrics.iconSize + 8);
     expect(threadListV2TreeInset(3, metrics)).toBe(84);
+  });
+});
+
+describe("folder drag and drop on the mobile tree", () => {
+  const rows = groupThreadListV2Folders({
+    threadItems: [...threads, thread("in-data-2", { tags: ["folder:Data"] })].map(item),
+    projectOf,
+    isCollapsed: () => false,
+    selectedThreadKey: null,
+  });
+  const targets = buildThreadListV2FolderDropTargets(rows);
+  const key = (id: string) => `${environmentId}:${id}`;
+  const dataFolder = threadFolderDropId("scope:a", "Data");
+
+  it("gives project, folder and thread rows a drop id, and launched threads none", () => {
+    const idOf = (predicate: (row: ThreadListV2ListItem) => boolean) =>
+      threadListV2FolderDropIdOf(rows.find(predicate)!);
+    expect(idOf((row) => row.type === "v2-project-folder")).toBe(projectFolderDropId("scope:a"));
+    expect(idOf((row) => row.type === "v2-thread-folder")).toBe(dataFolder);
+    expect(idOf((row) => row.type === "v2-thread" && row.item.thread.id === "loose-1")).toBe(
+      key("loose-1"),
+    );
+    expect(idOf((row) => row.type === "v2-thread" && row.item.thread.id === "child")).toBeNull();
+    expect(targets.has(key("child"))).toBe(false);
+  });
+
+  it("moves a thread into the folder row it is dropped on", () => {
+    expect(resolveSidebarFolderDrop(targets, key("loose-1"), dataFolder)).toEqual({
+      kind: "move",
+      folder: "Data",
+      overThreadKey: null,
+    });
+  });
+
+  it("moves a thread into the folder of a thread of another folder it is dropped on", () => {
+    expect(resolveSidebarFolderDrop(targets, key("loose-1"), key("in-ingest"))).toEqual({
+      kind: "move",
+      folder: "Data/Ingest",
+      overThreadKey: key("in-ingest"),
+    });
+  });
+
+  it("takes a thread out of its folder when dropped on its project", () => {
+    expect(
+      resolveSidebarFolderDrop(targets, key("in-data"), projectFolderDropId("scope:a")),
+    ).toEqual({ kind: "move", folder: null, overThreadKey: null });
+  });
+
+  it("reorders a thread dropped on another thread of its own folder", () => {
+    expect(resolveSidebarFolderDrop(targets, key("in-data"), key("in-data-2"))).toEqual({
+      kind: "reorder",
+      folder: "Data",
+      overThreadKey: key("in-data-2"),
+    });
+  });
+
+  it("moves nothing across projects or for a launched thread", () => {
+    expect(resolveSidebarFolderDrop(targets, key("other-project"), dataFolder)).toBeNull();
+    expect(resolveSidebarFolderDrop(targets, key("child"), dataFolder)).toBeNull();
+  });
+
+  it("lights up the folder or project row a move lands in, also over one of its threads", () => {
+    expect(resolveThreadListV2FolderDropHighlight(targets, key("loose-1"), key("in-ingest"))).toBe(
+      threadFolderDropId("scope:a", "Data/Ingest"),
+    );
+    expect(resolveThreadListV2FolderDropHighlight(targets, key("loose-1"), dataFolder)).toBe(
+      dataFolder,
+    );
+    expect(resolveThreadListV2FolderDropHighlight(targets, key("in-data"), key("loose-1"))).toBe(
+      projectFolderDropId("scope:a"),
+    );
+    expect(
+      resolveThreadListV2FolderDropHighlight(targets, key("in-data"), key("in-data-2")),
+    ).toBeNull();
+    expect(
+      resolveThreadListV2FolderDropHighlight(targets, key("other-project"), dataFolder),
+    ).toBeNull();
+  });
+});
+
+describe("threadListV2RowAt", () => {
+  const measured = [
+    { id: "a", top: 100, height: 44 },
+    { id: "b", top: 144, height: 60 },
+  ];
+
+  it("finds the row under a point, top edge included and bottom edge excluded", () => {
+    expect(threadListV2RowAt(measured, 100)).toBe("a");
+    expect(threadListV2RowAt(measured, 143.9)).toBe("a");
+    expect(threadListV2RowAt(measured, 144)).toBe("b");
+  });
+
+  it("finds nothing above, below or between rows", () => {
+    expect(threadListV2RowAt(measured, 99)).toBeNull();
+    expect(threadListV2RowAt(measured, 204)).toBeNull();
+    expect(
+      threadListV2RowAt(
+        [
+          { id: "a", top: 0, height: 10 },
+          { id: "b", top: 20, height: 10 },
+        ],
+        15,
+      ),
+    ).toBeNull();
   });
 });

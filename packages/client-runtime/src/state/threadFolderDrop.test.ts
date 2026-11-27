@@ -5,7 +5,7 @@ import {
   projectFolderDropId,
   resolveSidebarFolderDrop,
   threadFolderDropId,
-} from "./threadFolderDrop";
+} from "./threadFolderDrop.ts";
 
 const folders = [
   {

@@ -359,6 +359,10 @@
       "types": "./src/state/threadNesting.ts",
       "default": "./src/state/threadNesting.ts"
     },
+    "./state/thread-folder-drop": {
+      "types": "./src/state/threadFolderDrop.ts",
+      "default": "./src/state/threadFolderDrop.ts"
+    },
     "./state/relay": {
       "types": "./src/state/relayDiscovery.ts",
       "default": "./src/state/relayDiscovery.ts"
