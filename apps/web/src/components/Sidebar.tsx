@@ -458,6 +458,8 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  // Lists `folder:<name>` tagged threads under user folders inside each project folder.
+  readonly userFoldersEnabled: boolean;
 }) {
   const {
     projectScopeKey,
@@ -568,9 +570,10 @@ function useSidebarThreads(input: {
           );
           // User folders (`folder:<name>` tags) list inside an open project folder; a closed
           // project folder previews nothing, so its foldered threads fold back into the list.
-          const grouped = collapsed
-            ? { folders: [], loose: folder.threads }
-            : groupThreadsByFolder(folder.threads);
+          const grouped =
+            collapsed || !input.userFoldersEnabled
+              ? { folders: [], loose: folder.threads }
+              : groupThreadsByFolder(folder.threads);
           const threadFolders = grouped.folders.map((threadFolder) => {
             const expansionKey = threadFolderExpansionKey(
               folder.group.projectKey,
@@ -1068,7 +1071,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const sidebarFoldersEnabled = useClientSettings((settings) => settings.sidebarFoldersEnabled);
+  // Sidebar folders group by project too, so either setting turns on project folders.
+  const boringSidebarEnabled =
+    useClientSettings((settings) => settings.boringSidebarEnabled) || sidebarFoldersEnabled;
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -1451,6 +1457,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    userFoldersEnabled: sidebarFoldersEnabled,
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -2880,8 +2887,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
               canRename: !fromSearch,
-              // User folders live inside boring sidebar project folders.
-              ...(projectFolders !== null && threadProjectGroup
+              // User folders live inside project folders, with Sidebar folders on.
+              ...(sidebarFoldersEnabled && projectFolders !== null && threadProjectGroup
                 ? {
                     folders: {
                       names: threadFolderNames(

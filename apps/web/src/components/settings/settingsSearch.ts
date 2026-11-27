@@ -513,6 +513,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta folders project tree classic sidebar")],
   },
   {
+    id: "sidebar-folders",
+    title: msg("Sidebar folders"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta folders group organize threads initiatives project tree move")],
+  },
+  {
     id: "boring-sidebar-multiline",
     title: msg("Two-line folder rows"),
     to: "/settings/labs",

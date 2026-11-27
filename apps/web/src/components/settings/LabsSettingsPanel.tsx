@@ -39,6 +39,7 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
         <BoringSidebarRow />
+        <SidebarFoldersRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <LinkedEnvironmentsRow />
@@ -79,6 +80,29 @@ function BoringSidebarRow() {
         </div>
       ) : null}
     </SettingsRow>
+  );
+}
+
+function SidebarFoldersRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("sidebar-folders")}
+      devicePreference
+      description={gt(
+        "Group sidebar threads by project, and organize each project's threads into your own folders. Right-click a thread and choose Move to folder.",
+      )}
+      control={
+        <Switch
+          checked={settings.sidebarFoldersEnabled}
+          onCheckedChange={(checked) => updateSettings({ sidebarFoldersEnabled: Boolean(checked) })}
+          aria-label={gt("Sidebar folders")}
+        />
+      }
+    />
   );
 }
 
