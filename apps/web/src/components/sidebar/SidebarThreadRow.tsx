@@ -43,6 +43,7 @@ import {
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
@@ -642,6 +643,10 @@ type SidebarThreadRowProps = {
    * a folder row shows its folder icon, so threads and subfolders read as one level.
    */
   showLeadingProviderIcon?: boolean | undefined;
+  /** Threads nested under this one (launched or forked from it), with Sidebar folders on. */
+  nestChildCount?: number | undefined;
+  nestCollapsed?: boolean | undefined;
+  onToggleNest?: ((threadKey: string) => void) | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -1424,6 +1429,32 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           <div
             className={multiline ? "relative flex h-6 min-w-0 items-center gap-2.5" : "contents"}
           >
+            {leadingProviderIcon && (props.nestChildCount ?? 0) > 0 ? (
+              // Left of the provider icon, like a folder row's chevron opens its folder.
+              <button
+                type="button"
+                aria-expanded={!props.nestCollapsed}
+                aria-label={
+                  props.nestCollapsed
+                    ? gt("Show threads started from {title}", { title: thread.title })
+                    : gt("Hide threads started from {title}", { title: thread.title })
+                }
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onToggleNest?.(threadKey);
+                }}
+                className={cn(
+                  "absolute top-1/2 flex size-4 -translate-y-1/2 items-center justify-center rounded-sm text-sidebar-muted-foreground hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none",
+                  multiline ? "-start-9.5" : "start-0.5",
+                )}
+              >
+                <ChevronDownIcon
+                  aria-hidden
+                  className={cn("size-3 transition-transform", props.nestCollapsed && "-rotate-90")}
+                />
+              </button>
+            ) : null}
             {leadingProviderIcon ? (
               // In the row's start padding, where a folder row draws its folder icon.
               <span
@@ -1454,6 +1485,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             )}
             {draftIndicator}
             {title}
+            {props.nestCollapsed ? (
+              <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground">
+                {props.nestChildCount}
+              </span>
+            ) : null}
             {multiline ? titleLineIcons : null}
             {pinIndicator}
             {multiline ? null : terminalStatusIcon}

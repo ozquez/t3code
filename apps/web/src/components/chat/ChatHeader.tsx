@@ -15,6 +15,7 @@ import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
 import { threadFolderSegments } from "@t3tools/client-runtime/state/thread-folders";
 import { resolveThreadFolderPath, usePendingThreadFolder } from "../sidebar/threadFolderPending";
+import { threadNestParentId } from "../sidebar/threadNesting";
 import {
   Fragment,
   memo,
@@ -82,7 +83,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
-  parentThreadLink,
+  parentThreadLink: subagentParentLink,
   onOpenThread,
   rightPanelOpen,
   onNewThreadInProject,
@@ -99,11 +100,24 @@ export const ChatHeader = memo(function ChatHeader({
   // The sidebar folder (a `folder:<path>` tag) the thread sits in, one crumb per level,
   // shown while folders are on.
   const sidebarFoldersEnabled = useClientSettings((settings) => settings.sidebarFoldersEnabled);
-  const activeThreadTags = useQuietThreadShell(activeThreadRef)?.tags;
+  const activeThreadShell = useQuietThreadShell(activeThreadRef);
   // A draft started from a folder row shows that folder until its thread carries the tag.
   const pendingFolder = usePendingThreadFolder(scopedThreadKey(activeThreadRef));
+  // With folders on, a thread launched or forked from another lists under it in the sidebar,
+  // so the breadcrumb names that thread and its folder.
+  const nestParentId =
+    sidebarFoldersEnabled && subagentParentLink === null && activeThreadShell !== null
+      ? threadNestParentId(activeThreadShell)
+      : null;
+  const nestParent = useQuietThreadShell(
+    nestParentId === null ? null : scopeThreadRef(activeThreadEnvironmentId, nestParentId),
+  );
+  const parentThreadLink =
+    subagentParentLink ??
+    (nestParent === null ? null : { threadId: nestParent.id, title: nestParent.title });
   const activeFolderPath = sidebarFoldersEnabled
-    ? resolveThreadFolderPath(activeThreadTags, pendingFolder)
+    ? ((nestParent === null ? null : resolveThreadFolderPath(nestParent.tags, null)) ??
+      resolveThreadFolderPath(activeThreadShell?.tags, pendingFolder))
     : null;
   const activeFolderSegments =
     activeFolderPath === null ? [] : threadFolderSegments(activeFolderPath);

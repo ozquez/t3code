@@ -302,6 +302,12 @@ import { requestThreadFolderName } from "./ThreadFolderNameDialog";
 import { runThreadFolderMenuAction, threadFolderMenuState } from "./sidebar/threadFolderMenu";
 import { planThreadFolderReorder } from "./sidebar/threadFolderOrder";
 import {
+  buildThreadNesting,
+  flattenNestedThread,
+  threadNestParentId,
+  type NestedThreadRow,
+} from "./sidebar/threadNesting";
+import {
   forgetThreadFolder,
   rememberThreadFolder,
   takeCreatedThreadFolderMoves,
@@ -320,6 +326,7 @@ import {
   threadFolderParent,
   threadFolderSubtreeSuffixLength,
   type ThreadFolderNode,
+  type ThreadFolderRow,
 } from "@t3tools/client-runtime/state/thread-folders";
 import {
   SidebarDragBoundary,
@@ -425,6 +432,25 @@ function scrollSidebarToTop(content: HTMLElement | null) {
 
 function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id">): string {
   return scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+}
+
+// The key of the thread a thread lists under with Sidebar folders on (see threadNestParentId).
+function nestParentKeyOf(thread: EnvironmentThreadShell): string | null {
+  const parentId = threadNestParentId(thread);
+  return parentId === null ? null : scopedThreadKey(scopeThreadRef(thread.environmentId, parentId));
+}
+
+/** A user folder row, or a thread row in one with the threads nested under it. */
+type SidebarFolderRow =
+  | Extract<ThreadFolderRow<EnvironmentThreadShell>, { readonly kind: "folder" }>
+  | (NestedThreadRow<EnvironmentThreadShell> & {
+      readonly kind: "thread";
+      readonly folder: string;
+    });
+
+/** Open/closed preference key for the threads nested under a thread. */
+function threadChildrenExpansionKey(threadKey: string) {
+  return `thread-children:${threadKey}`;
 }
 
 const NO_DRAGGED_ORDER: readonly string[] = [];
@@ -595,11 +621,23 @@ function useSidebarThreads(input: {
           );
           // User folders (`folder:<path>` tags) list inside an open project folder; a closed
           // project folder previews nothing, so its foldered threads fold back into the list.
+          // Threads launched from or forked from a listed thread list under it, whatever
+          // folder they are in; only the others take part in folders.
+          const nesting =
+            collapsed || !input.userFoldersEnabled
+              ? { roots: folder.threads, childrenByKey: new Map() }
+              : buildThreadNesting(folder.threads, threadShellKey, nestParentKeyOf);
           const grouped =
             collapsed || !input.userFoldersEnabled
               ? { folders: [], loose: folder.threads }
               : // A folder lists its threads by their manual order (see sortThreadFolderMembers).
-                buildThreadFolderTree(folder.threads, sortThreadFolderMembers);
+                buildThreadFolderTree(nesting.roots, sortThreadFolderMembers);
+          const withNested = (thread: EnvironmentThreadShell, depth: number) =>
+            flattenNestedThread(thread, depth, nesting, {
+              keyOf: threadShellKey,
+              isCollapsed: (key) => !(projectExpandedById[threadChildrenExpansionKey(key)] ?? true),
+              keepWhenCollapsed: (candidate) => threadShellKey(candidate) === routeRowThreadKey,
+            });
           // Every folder and subfolder with its own threads, for drops and folder actions.
           const threadFolders: Array<{ path: string; allThreads: EnvironmentThreadShell[] }> = [];
           const collectFolders = (
@@ -618,7 +656,15 @@ function useSidebarThreads(input: {
                 projectExpandedById[threadFolderExpansionKey(folder.group.projectKey, path)] ?? true
               ),
             keepWhenCollapsed: (thread) => threadShellKey(thread) === routeRowThreadKey,
-          });
+          }).flatMap((row): SidebarFolderRow[] =>
+            row.kind === "folder"
+              ? [row]
+              : withNested(row.thread, row.depth).map((nested) => ({
+                  ...nested,
+                  kind: "thread" as const,
+                  folder: row.folder,
+                })),
+          );
           const looseThreads = grouped.loose;
           const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
           // A closed folder previews nothing; either way the open thread stays listed.
@@ -626,17 +672,17 @@ function useSidebarThreads(input: {
           const tail = looseThreads.slice(previewCount);
           const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
           const listsAll = showAll || hidden.length === 0;
+          const listedLoose = listsAll
+            ? looseThreads
+            : [...looseThreads.slice(0, previewCount), ...routeThreadOnly(tail, routeRowThreadKey)];
           return {
             group: folder.group,
             collapsed,
             threadFolders,
             folderRows,
-            threads: listsAll
-              ? looseThreads
-              : [
-                  ...looseThreads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, routeRowThreadKey),
-                ],
+            threads: listedLoose,
+            // The loose threads with the threads nested under them.
+            looseRows: listedLoose.flatMap((thread) => withNested(thread, 0)),
             hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
             canShowLess: showAll && hidden.length > 0,
           };
@@ -647,7 +693,7 @@ function useSidebarThreads(input: {
       ? activeThreads
       : projectFolders.flatMap((folder) => [
           ...folder.folderRows.flatMap((row) => (row.kind === "thread" ? [row.thread] : [])),
-          ...folder.threads,
+          ...folder.looseRows.map((row) => row.thread),
         ])),
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
@@ -693,6 +739,10 @@ function useSidebarThreads(input: {
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
+    },
+    toggleThreadChildren: (threadKey: string) => {
+      const key = threadChildrenExpansionKey(threadKey);
+      setProjectExpanded(key, !(projectExpandedById[key] ?? true));
     },
     toggleThreadFolder: (projectKey: string, path: string) => {
       const key = threadFolderExpansionKey(projectKey, path);
@@ -1472,6 +1522,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleProjectFolder,
     toggleProjectFolderShowAll,
     toggleThreadFolder,
+    toggleThreadChildren,
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
@@ -2196,9 +2247,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             .map((row) =>
               row.kind === "folder"
                 ? `[${row.path}:${row.collapsed}]`
-                : `${row.folder}/${threadShellKey(row.thread)}`,
+                : `${row.folder}/${threadShellKey(row.thread)}${row.collapsed ? "+" : ""}`,
             )
-            .join(",")}:${folder.threads.map(threadShellKey).join(",")}`,
+            .join(",")}:${folder.looseRows
+            .map((row) => `${threadShellKey(row.thread)}${row.collapsed ? "+" : ""}`)
+            .join(",")}`,
       )
       .join("\n") ?? "",
     visibleDraftSessionCount,
@@ -2953,6 +3006,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
   };
 
+  const toggleNestedThreads = useStableCallback(toggleThreadChildren);
   const startThreadInThreadFolder = useStableCallback((projectKey: string, path: string) => {
     const group = projectFolders?.find((folder) => folder.group.projectKey === projectKey)?.group;
     if (group !== undefined) startThreadInProjectFolder(group, path);
@@ -3915,6 +3969,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       folderRow?: string,
                       // How deep in that project folder's user folders it sits.
                       folderDepth?: number,
+                      // Threads nested under it, and whether they are hidden.
+                      nest?: { readonly childCount: number; readonly collapsed: boolean },
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -3941,6 +3997,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           folderDepth={folderDepth}
+                          nestChildCount={nest?.childCount ?? 0}
+                          nestCollapsed={nest?.collapsed ?? false}
+                          onToggleNest={toggleNestedThreads}
                           showLeadingProviderIcon={sidebarFoldersEnabled && folderRow !== undefined}
                           navigationParent={
                             folderRow ??
@@ -4072,8 +4131,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 renderThreadRow(
                                   row.thread,
                                   "active",
-                                  threadFolderRowId(folder.group.projectKey, row.folder),
+                                  row.parent === null
+                                    ? threadFolderRowId(folder.group.projectKey, row.folder)
+                                    : threadShellKey(row.parent),
                                   row.depth,
+                                  row,
                                 ),
                               );
                               continue;
@@ -4103,8 +4165,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               />,
                             );
                           }
-                          for (const thread of folder.threads) {
-                            items.push(renderThreadRow(thread, "active", folderRow));
+                          for (const row of folder.looseRows) {
+                            items.push(
+                              renderThreadRow(
+                                row.thread,
+                                "active",
+                                row.parent === null ? folderRow : threadShellKey(row.parent),
+                                row.depth === 0 ? undefined : row.depth,
+                                row,
+                              ),
+                            );
                           }
                           if (showMore || folder.canShowLess) {
                             items.push(
