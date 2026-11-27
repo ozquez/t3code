@@ -1,9 +1,11 @@
 import type { ContextMenuSource } from "@t3tools/contracts";
+import { useDroppable } from "@dnd-kit/core";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
+import { threadFolderDropId } from "./threadFolderDrop";
 
 /** Open/closed preference key for a user folder inside a project folder. */
 export function threadFolderExpansionKey(projectKey: string, name: string) {
@@ -34,8 +36,10 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
   ) => void;
 }) {
   const { projectKey, name, collapsed } = props;
+  // A dragged thread dropped here moves into this folder.
+  const { setNodeRef, isOver } = useDroppable({ id: threadFolderDropId(projectKey, name) });
   return (
-    <li data-testid="sidebar-thread-folder" className="list-none">
+    <li ref={setNodeRef} data-testid="sidebar-thread-folder" className="list-none">
       <button
         type="button"
         data-sidebar-row={threadFolderRowId(projectKey, name)}
@@ -51,7 +55,10 @@ export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          "flex h-7 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          isOver && "bg-sidebar-row-hover ring-1 ring-inset ring-ring",
+        )}
       >
         <FolderIcon aria-hidden className="ml-2 size-3.5 shrink-0 text-sidebar-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground/85">{name}</span>
