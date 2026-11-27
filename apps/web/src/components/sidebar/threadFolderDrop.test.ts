@@ -29,36 +29,68 @@ describe("resolveSidebarFolderDrop", () => {
   it("moves a thread into the folder it is dropped on", () => {
     expect(
       resolveSidebarFolderDrop(targets, "t4", threadFolderDropId("env:protiv", "Propays")),
-    ).toEqual({ folder: "Propays" });
+    ).toEqual({ kind: "move", folder: "Propays", overThreadKey: null });
   });
 
-  it("moves a thread into the folder of the thread it is dropped on", () => {
-    expect(resolveSidebarFolderDrop(targets, "t1", "t3")).toEqual({ folder: "Propays" });
+  it("moves a thread into the folder of the thread it is dropped on, at that thread", () => {
+    expect(resolveSidebarFolderDrop(targets, "t1", "t3")).toEqual({
+      kind: "move",
+      folder: "Propays",
+      overThreadKey: "t3",
+    });
+  });
+
+  it("reorders a thread dropped on another thread of its folder", () => {
+    expect(resolveSidebarFolderDrop(targets, "t1", "t2")).toEqual({
+      kind: "reorder",
+      folder: "Connectors",
+      overThreadKey: "t2",
+    });
   });
 
   it("moves a thread into a subfolder, or from a subfolder up into its parent", () => {
     expect(
       resolveSidebarFolderDrop(targets, "t3", threadFolderDropId("env:protiv", "Propays/Ingest")),
-    ).toEqual({ folder: "Propays/Ingest" });
-    expect(resolveSidebarFolderDrop(targets, "t1", "t5")).toEqual({ folder: "Propays/Ingest" });
+    ).toEqual({ kind: "move", folder: "Propays/Ingest", overThreadKey: null });
+    expect(resolveSidebarFolderDrop(targets, "t1", "t5")).toEqual({
+      kind: "move",
+      folder: "Propays/Ingest",
+      overThreadKey: "t5",
+    });
     expect(
       resolveSidebarFolderDrop(targets, "t5", threadFolderDropId("env:protiv", "Propays")),
-    ).toEqual({ folder: "Propays" });
-    expect(resolveSidebarFolderDrop(targets, "t5", "t3")).toEqual({ folder: "Propays" });
+    ).toEqual({ kind: "move", folder: "Propays", overThreadKey: null });
+    expect(resolveSidebarFolderDrop(targets, "t5", "t3")).toEqual({
+      kind: "move",
+      folder: "Propays",
+      overThreadKey: "t3",
+    });
     expect(resolveSidebarFolderDrop(targets, "t5", projectFolderDropId("env:protiv"))).toEqual({
+      kind: "move",
       folder: null,
+      overThreadKey: null,
     });
   });
 
   it("takes a thread out of its folder when dropped on its project or a loose thread", () => {
     expect(resolveSidebarFolderDrop(targets, "t1", projectFolderDropId("env:protiv"))).toEqual({
+      kind: "move",
       folder: null,
+      overThreadKey: null,
     });
-    expect(resolveSidebarFolderDrop(targets, "t1", "t4")).toEqual({ folder: null });
+    // Loose threads keep their recency order, so a drop on one only leaves the folder.
+    expect(resolveSidebarFolderDrop(targets, "t1", "t4")).toEqual({
+      kind: "move",
+      folder: null,
+      overThreadKey: null,
+    });
   });
 
-  it("does nothing within the same folder, across projects, or for unknown rows", () => {
-    expect(resolveSidebarFolderDrop(targets, "t1", "t2")).toBeNull();
+  it("does nothing on its own row or folder, among loose threads, across projects, or for unknown rows", () => {
+    expect(resolveSidebarFolderDrop(targets, "t1", "t1")).toBeNull();
+    expect(
+      resolveSidebarFolderDrop(targets, "t1", threadFolderDropId("env:protiv", "Connectors")),
+    ).toBeNull();
     expect(resolveSidebarFolderDrop(targets, "t4", projectFolderDropId("env:protiv"))).toBeNull();
     expect(
       resolveSidebarFolderDrop(targets, "t4", threadFolderDropId("env:personal", "Connectors")),

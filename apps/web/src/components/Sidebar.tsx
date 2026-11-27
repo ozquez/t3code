@@ -40,7 +40,11 @@ import {
   createInboxReturnTracker,
   isThreadWorking,
 } from "@t3tools/client-runtime/state/thread-inbox";
-import { activeThreadSortKey, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  activeThreadSortKey,
+  sortSettledThreads,
+  sortThreadFolderMembers,
+} from "@t3tools/client-runtime/state/thread-sort";
 import {
   nextShownOrder,
   threadSearchMatchKey,
@@ -294,6 +298,7 @@ import {
   threadFolderRowId,
 } from "./sidebar/SidebarThreadFolderHeader";
 import { requestThreadFolderName } from "./ThreadFolderNameDialog";
+import { planThreadFolderReorder } from "./sidebar/threadFolderOrder";
 import {
   buildSidebarFolderDropTargets,
   projectFolderDropId,
@@ -588,7 +593,8 @@ function useSidebarThreads(input: {
           const grouped =
             collapsed || !input.userFoldersEnabled
               ? { folders: [], loose: folder.threads }
-              : buildThreadFolderTree(folder.threads);
+              : // A folder lists its threads by their manual order (see sortThreadFolderMembers).
+                buildThreadFolderTree(folder.threads, sortThreadFolderMembers);
           // Every folder and subfolder with its own threads, for drops and folder actions.
           const threadFolders: Array<{ path: string; allThreads: EnvironmentThreadShell[] }> = [];
           const collectFolders = (
@@ -2227,10 +2233,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // With Sidebar folders on, a drag only moves a thread between its project's folders.
     if (folderDropTargets !== null && draggedThreadKey !== undefined) {
       const collision: CollisionDetection = (args) => {
+        // The dragged row stays a target, so hovering its own place changes nothing.
         const droppableContainers = args.droppableContainers.filter(
           (container) =>
+            container.id === draggedThreadKey ||
             resolveSidebarFolderDrop(folderDropTargets, draggedThreadKey, String(container.id)) !==
-            null,
+              null,
         );
         const within = pointerWithin({ ...args, droppableContainers });
         return within.length > 0 ? within : closestCenter({ ...args, droppableContainers });
@@ -2273,15 +2281,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (projectFolders !== null) {
       // Project folders keep their own order; with Sidebar folders on, a drop changes folders.
       if (folderDropTargets === null || event.over === null) return;
-      const move = resolveSidebarFolderDrop(
-        folderDropTargets,
-        String(event.active.id),
-        String(event.over.id),
-      );
-      const movedThread = threadByKey.get(String(event.active.id));
-      if (move === null || movedThread === undefined) return;
+      const activeKey = String(event.active.id);
+      const drop = resolveSidebarFolderDrop(folderDropTargets, activeKey, String(event.over.id));
+      const movedThread = threadByKey.get(activeKey);
+      if (drop === null || movedThread === undefined) return;
       if (!checkThreadOperations([movedThread])) return;
-      void moveToFolderWithToast([movedThread], move.folder);
+      void (async () => {
+        if (drop.kind === "move") await moveToFolderWithToast([movedThread], drop.folder);
+        // Dropped on a folder row or among loose threads, it takes its folder's usual place.
+        if (drop.folder !== null && drop.overThreadKey !== null) {
+          await reorderInThreadFolder(movedThread, drop.folder, drop.overThreadKey);
+        }
+      })();
       return;
     }
     const activeKey = String(event.active.id);
@@ -2821,6 +2832,62 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           type: "error",
           title: gt("Failed to move threads"),
           description: gt("{count} threads could not be moved.", { count: failed }),
+        }),
+      );
+    }
+  };
+
+  // Puts `thread` at the place of `overKey` among the threads of `folder` in its project.
+  const reorderInThreadFolder = async (
+    thread: EnvironmentThreadShell,
+    folder: string,
+    overKey: string,
+  ) => {
+    const members =
+      projectFolders
+        ?.find((projectFolder) =>
+          projectFolder.group.memberProjectRefs.some(
+            (projectRef) =>
+              projectRef.environmentId === thread.environmentId &&
+              projectRef.projectId === thread.projectId,
+          ),
+        )
+        ?.threadFolders.find((threadFolder) => threadFolder.path === folder)?.allThreads ?? [];
+    const movedKey = threadShellKey(thread);
+    const byKey = new Map([...members, thread].map((member) => [threadShellKey(member), member]));
+    const plan = planThreadFolderReorder({
+      orderedKeys: members.map(threadShellKey),
+      keysById: new Map([...byKey].map(([key, member]) => [key, member.activeOrderKey ?? null])),
+      movedKey,
+      overKey,
+    });
+    // A folder arranged for the first time writes every thread; a partial write would scramble it.
+    if (
+      plan === null ||
+      plan.assignments.length === 0 ||
+      plan.assignments.some(({ id }) => !activeReorderableThreadKeys.has(id))
+    ) {
+      return;
+    }
+    const writes = plan.assignments.flatMap(({ id, orderKey }) => {
+      const member = byKey.get(id);
+      return member ? [{ member, orderKey }] : [];
+    });
+    if (!checkThreadOperations(writes.map(({ member }) => member))) return;
+    // Sent together, so the optimistic order flips in one step.
+    const results = await Promise.all(
+      writes.map(({ member, orderKey }) =>
+        reorderActiveThread(scopeThreadRef(member.environmentId, member.id), orderKey),
+      ),
+    );
+    const failure = results.find((result) => result._tag !== "Success");
+    if (failure !== undefined && !isAtomCommandInterrupted(failure)) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("Failed to reorder threads"),
+          description:
+            thrownErrorMessage(squashAtomCommandFailure(failure), m) ?? gt("An error occurred."),
         }),
       );
     }

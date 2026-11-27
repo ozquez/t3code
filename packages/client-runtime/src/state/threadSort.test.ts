@@ -9,6 +9,7 @@ import {
   resolveSettledThreadTimestamp,
   sortActiveThreadsByOrderKey,
   sortSettledThreads,
+  sortThreadFolderMembers,
   sortThreads,
   type SettledThreadTimestampInput,
   type ThreadSortInput,
@@ -338,5 +339,27 @@ describe("sortActiveThreadsByOrderKey", () => {
     const keys = new Map(assignments.map((assignment) => [assignment.id, assignment.orderKey]));
     const updated = threads.map((thread) => ({ ...thread, activeOrderKey: keys.get(thread.id) }));
     expect(sortActiveThreadsByOrderKey(updated).map((thread) => thread.id)).toEqual(orderedIds);
+  });
+});
+
+describe("sortThreadFolderMembers", () => {
+  const member = (id: string, activeOrderKey?: string | null) => ({ id, activeOrderKey });
+
+  it("keeps the input order when nobody arranged the folder", () => {
+    expect(
+      sortThreadFolderMembers([member("b"), member("a"), member("c")]).map((t) => t.id),
+    ).toEqual(["b", "a", "c"]);
+  });
+
+  it("lists unarranged threads first in input order, then arranged threads by their key", () => {
+    expect(
+      sortThreadFolderMembers([
+        member("arranged-late", "s"),
+        member("new-1"),
+        member("arranged-early", "c"),
+        member("new-2", null),
+        member("arranged-mid", "m"),
+      ]).map((t) => t.id),
+    ).toEqual(["new-1", "new-2", "arranged-early", "arranged-mid", "arranged-late"]);
   });
 });

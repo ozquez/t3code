@@ -7,7 +7,15 @@
 export interface SidebarFolderDropTarget {
   readonly projectKey: string;
   readonly folder: string | null;
+  /** Set for a thread row: the dragged thread lands at this thread. */
+  readonly threadKey: string | null;
 }
+
+export type SidebarFolderDrop =
+  /** Into `folder` (null: out of folders), at `overThreadKey` when dropped on a thread there. */
+  | { readonly kind: "move"; readonly folder: string | null; readonly overThreadKey: string | null }
+  /** To the place of another thread of its own folder. */
+  | { readonly kind: "reorder"; readonly folder: string; readonly overThreadKey: string };
 
 export function projectFolderDropId(projectKey: string) {
   return `sidebar-folder-drop:${JSON.stringify([projectKey])}`;
@@ -35,30 +43,42 @@ export function buildSidebarFolderDropTargets<TThread>(
   const targets = new Map<string, SidebarFolderDropTarget>();
   for (const projectFolder of projectFolders) {
     const projectKey = projectFolder.group.projectKey;
-    const loose = { projectKey, folder: null };
-    targets.set(projectFolderDropId(projectKey), loose);
-    for (const thread of projectFolder.threads) targets.set(keyOf(thread), loose);
+    targets.set(projectFolderDropId(projectKey), { projectKey, folder: null, threadKey: null });
+    for (const thread of projectFolder.threads) {
+      const threadKey = keyOf(thread);
+      targets.set(threadKey, { projectKey, folder: null, threadKey });
+    }
     for (const threadFolder of projectFolder.threadFolders) {
-      const target = { projectKey, folder: threadFolder.path };
-      targets.set(threadFolderDropId(projectKey, threadFolder.path), target);
-      for (const thread of threadFolder.allThreads) targets.set(keyOf(thread), target);
+      const folder = threadFolder.path;
+      targets.set(threadFolderDropId(projectKey, folder), { projectKey, folder, threadKey: null });
+      for (const thread of threadFolder.allThreads) {
+        const threadKey = keyOf(thread);
+        targets.set(threadKey, { projectKey, folder, threadKey });
+      }
     }
   }
   return targets;
 }
 
 /**
- * The folder a dragged thread moves to when dropped on `overId`, or null for no move.
- * Threads move only within their own project, and only to a different folder.
+ * What dropping a dragged thread on `overId` does, or null for nothing. Threads move only
+ * within their own project. Loose threads keep their recency order, so only threads in a
+ * user folder reorder, and a drop among loose threads only takes a thread out of its folder.
  */
 export function resolveSidebarFolderDrop(
   targets: ReadonlyMap<string, SidebarFolderDropTarget>,
   activeKey: string,
   overId: string,
-): { readonly folder: string | null } | null {
+): SidebarFolderDrop | null {
   const source = targets.get(activeKey);
   const target = targets.get(overId);
   if (source === undefined || target === undefined) return null;
-  if (source.projectKey !== target.projectKey || source.folder === target.folder) return null;
-  return { folder: target.folder };
+  if (source.projectKey !== target.projectKey || target.threadKey === activeKey) return null;
+  const overThreadKey = target.folder === null ? null : target.threadKey;
+  if (source.folder !== target.folder) {
+    return { kind: "move", folder: target.folder, overThreadKey };
+  }
+  return target.folder !== null && overThreadKey !== null
+    ? { kind: "reorder", folder: target.folder, overThreadKey }
+    : null;
 }

@@ -302,3 +302,30 @@ export function sortActiveThreadsByOrderKey<
     );
   });
 }
+
+/**
+ * Order of a sidebar user folder's own threads. Threads nobody arranged in it (no
+ * `activeOrderKey`) come first in their input (recency) order, so a new thread shows at the
+ * top as in the Active section; arranged threads follow, sorted by their key.
+ */
+export function sortThreadFolderMembers<
+  T extends {
+    readonly id: string;
+    readonly activeOrderKey?: string | null | undefined;
+    readonly environmentId?: string | undefined;
+  },
+>(threads: readonly T[]): T[] {
+  const keyless = threads.filter((thread) => thread.activeOrderKey == null);
+  const keyed = threads
+    .filter((thread) => thread.activeOrderKey != null)
+    .sort((left, right) => {
+      const leftKey = left.activeOrderKey!;
+      const rightKey = right.activeOrderKey!;
+      return (
+        (leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0) ||
+        left.id.localeCompare(right.id) ||
+        (left.environmentId ?? "").localeCompare(right.environmentId ?? "")
+      );
+    });
+  return [...keyless, ...keyed];
+}
