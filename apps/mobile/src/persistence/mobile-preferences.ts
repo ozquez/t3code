@@ -176,6 +176,10 @@ export interface Preferences {
   readonly projectGroupingMode?: SidebarProjectGroupingMode;
   readonly toolCallVisibility?: ToolCallVisibility;
   readonly workingShelfEnabled?: boolean;
+  /** Group the thread list by project, user folders and launched threads, as on desktop. */
+  readonly sidebarFoldersEnabled?: boolean;
+  /** Collapsed project, folder and parent-thread rows; absent keys are expanded. */
+  readonly threadListCollapsedFolders?: ReadonlyArray<string>;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
@@ -236,7 +240,8 @@ export class MobilePreferencesStore extends Context.Service<
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
-function sanitizePreferences(parsed: Preferences): Preferences {
+/** Keeps only the known, well-typed fields of stored preferences. */
+export function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
     navigationTabOrder?: readonly string[];
     hiddenNavigationTabs?: readonly string[];
@@ -272,6 +277,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     projectGroupingMode?: SidebarProjectGroupingMode;
     toolCallVisibility?: ToolCallVisibility;
     workingShelfEnabled?: boolean;
+    sidebarFoldersEnabled?: boolean;
+    threadListCollapsedFolders?: ReadonlyArray<string>;
     workflowQuestionKind?: string;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -424,6 +431,14 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;
+  }
+  if (typeof parsed.sidebarFoldersEnabled === "boolean") {
+    preferences.sidebarFoldersEnabled = parsed.sidebarFoldersEnabled;
+  }
+  if (Array.isArray(parsed.threadListCollapsedFolders)) {
+    preferences.threadListCollapsedFolders = parsed.threadListCollapsedFolders.filter(
+      (key): key is string => typeof key === "string",
+    );
   }
   if (typeof parsed.workflowQuestionKind === "string") {
     preferences.workflowQuestionKind = parsed.workflowQuestionKind;

@@ -39,6 +39,12 @@ import type { MenuAction } from "@react-native-menu/menu";
 
 import type { ThreadListProvider } from "../../state/thread-list-environments";
 import type { ThreadMoveAvailability } from "./threadOrder";
+import {
+  groupThreadListV2Folders,
+  type ThreadListV2FolderPlacement,
+  type ThreadListV2ProjectFolderListItem,
+  type ThreadListV2ThreadFolderListItem,
+} from "./threadListFolders";
 
 import { relativeTime } from "../../lib/time";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
@@ -458,6 +464,8 @@ export interface ThreadListV2ThreadListItem {
   readonly hasQueuedMessages: boolean;
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
+  /** Set with Sidebar folders on: its place in the project's folder tree. */
+  readonly folder?: ThreadListV2FolderPlacement;
 }
 
 export interface ThreadListV2PendingListItem {
@@ -498,13 +506,17 @@ export type ThreadListV2ListItem =
   | ThreadListV2PendingListItem
   | ThreadListV2WorkingShelfListItem
   | ThreadListV2SnoozedShelfListItem
-  | ThreadListV2SettledShelfListItem;
+  | ThreadListV2SettledShelfListItem
+  | ThreadListV2ProjectFolderListItem
+  | ThreadListV2ThreadFolderListItem;
 
 export function isThreadListV2ListItem(value: {
   readonly type: string;
 }): value is ThreadListV2ListItem {
   return (
     value.type === "v2-thread" ||
+    value.type === "v2-project-folder" ||
+    value.type === "v2-thread-folder" ||
     value.type === "v2-pending" ||
     value.type === "v2-working-shelf" ||
     value.type === "v2-snoozed-shelf" ||
@@ -533,7 +545,24 @@ export function threadListV2ListItemsAreEqual(
         previous.showTrailingDivider === item.showTrailingDivider &&
         previous.hasQueuedMessages === item.hasQueuedMessages &&
         previous.canMoveUp === item.canMoveUp &&
-        previous.canMoveDown === item.canMoveDown
+        previous.canMoveDown === item.canMoveDown &&
+        folderPlacementsAreEqual(previous.folder, item.folder)
+      );
+    case "v2-project-folder":
+      return (
+        previous.type === "v2-project-folder" &&
+        previous.key === item.key &&
+        previous.title === item.title &&
+        previous.count === item.count &&
+        previous.expanded === item.expanded
+      );
+    case "v2-thread-folder":
+      return (
+        previous.type === "v2-thread-folder" &&
+        previous.key === item.key &&
+        previous.depth === item.depth &&
+        previous.count === item.count &&
+        previous.expanded === item.expanded
       );
     case "v2-pending":
       return (
@@ -565,6 +594,21 @@ export function threadListV2ListItemsAreEqual(
         previous.disabled === item.disabled
       );
   }
+}
+
+function folderPlacementsAreEqual(
+  previous: ThreadListV2FolderPlacement | undefined,
+  next: ThreadListV2FolderPlacement | undefined,
+): boolean {
+  if (previous === undefined || next === undefined) return previous === next;
+  return (
+    previous.depth === next.depth &&
+    previous.nestedCount === next.nestedCount &&
+    previous.nestedCollapsed === next.nestedCollapsed &&
+    previous.nested === next.nested &&
+    previous.folderPaths === next.folderPaths &&
+    previous.currentFolder === next.currentFolder
+  );
 }
 
 function resolveThreadListV2ItemTimeLabel(
@@ -608,6 +652,11 @@ export function buildThreadListV2ListItems(input: {
   readonly moveAvailability?: ReadonlyMap<string, ThreadMoveAvailability>;
   readonly shelfPreferencesLoading?: boolean;
   readonly resolve?: MessageResolver;
+  /**
+   * With Sidebar folders on, and not while searching: the active rows group into project
+   * and folder rows (see `groupThreadListV2Folders`). Pinned rows stay above them.
+   */
+  readonly folders?: Omit<Parameters<typeof groupThreadListV2Folders>[0], "threadItems">;
 }): ThreadListV2ListItem[] {
   const resolve = input.resolve ?? m;
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
@@ -658,7 +707,21 @@ export function buildThreadListV2ListItems(input: {
   const snoozedEnd = settledShelfHeaderIndex ?? threadItems.length;
   const workingEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
   const activeEnd = workingShelfHeaderIndex ?? workingEnd;
-  const result: ThreadListV2ListItem[] = [...pendingItems, ...threadItems.slice(0, activeEnd)];
+  const leadingItems = threadItems.slice(0, activeEnd);
+  const result: ThreadListV2ListItem[] = [
+    ...pendingItems,
+    ...(input.folders === undefined
+      ? leadingItems
+      : [
+          ...leadingItems.filter((entry) => entry.type === "v2-thread" && entry.item.pinned),
+          ...groupThreadListV2Folders({
+            ...input.folders,
+            threadItems: leadingItems.flatMap((entry) =>
+              entry.type === "v2-thread" && !entry.item.pinned ? [entry] : [],
+            ),
+          }),
+        ]),
+  ];
   const shelfDisabled = input.shelfPreferencesLoading === true;
   if (workingShelfHeaderIndex !== null && workingCount > 0) {
     result.push({
@@ -749,6 +812,8 @@ export function buildThreadListV2Items(input: {
   readonly isListedSettled?: (thread: EnvironmentThreadShell) => boolean;
   /** Settled threads in scope that are not local (older settled threads not loaded). */
   readonly unloadedSettledCount?: number;
+  /** With Sidebar folders on: active threads by the user's latest message, as on desktop. */
+  readonly sortActiveBySend?: boolean;
 }): ThreadListV2Layout {
   const now = input.now;
   const pending =
@@ -873,9 +938,12 @@ export function buildThreadListV2Items(input: {
     };
   }
 
-  const orderedActive = workingShelfEnabled
-    ? sortInboxThreadsByReturn(active, input.inboxReturnAt)
-    : applyPendingThreadOrder(sortThreadsForListV2(active), "active", pending);
+  const orderedActive =
+    input.sortActiveBySend === true
+      ? sortWorkingThreadsBySend(active)
+      : workingShelfEnabled
+        ? sortInboxThreadsByReturn(active, input.inboxReturnAt)
+        : applyPendingThreadOrder(sortThreadsForListV2(active), "active", pending);
   const orderedWorking = sortWorkingThreadsBySend(working);
   const orderedSnoozed = [...snoozed].sort(
     (left, right) =>

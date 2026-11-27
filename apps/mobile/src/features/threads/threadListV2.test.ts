@@ -1904,3 +1904,35 @@ describe("queued messages keep a settled thread active", () => {
     expect(layout.settledCount).toBe(1);
   });
 });
+
+describe("buildThreadListV2ListItems with Sidebar folders", () => {
+  it("keeps pinned rows on top and groups the active rows by project", () => {
+    const pinned = makeThread({
+      id: ThreadId.make("pinned"),
+      title: "Pinned",
+      pinnedAt: "2026-06-01T00:00:00.000Z",
+    });
+    const active = makeThread({ id: ThreadId.make("active"), title: "Active" });
+    const layout = buildThreadListV2Items({
+      threads: [pinned, active],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    const items = buildThreadListV2ListItems({
+      items: layout.items,
+      pendingTasks: [],
+      folders: {
+        projectOf: () => ({ key: "scope", title: "Project" }),
+        isCollapsed: () => false,
+        selectedThreadKey: null,
+      },
+    });
+    expect(
+      items.map((entry) =>
+        entry.type === "v2-thread" ? entry.item.thread.id : `${entry.type}:${entry.key}`,
+      ),
+    ).toEqual(["pinned", "v2-project-folder:v2-project-folder:scope", "active"]);
+    expect(items[0]?.type === "v2-thread" && items[0].folder).toBe(undefined);
+  });
+});

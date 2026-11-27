@@ -14,6 +14,7 @@ import {
   threadListV2LayoutTime,
 } from "./threadListV2";
 import { computeThreadMoveAvailability } from "./threadOrder";
+import type { HomeProjectScope } from "../home/homeThreadList";
 
 /**
  * Screens' select handlers read the content-only key set; a fresh one per list rebuild gave
@@ -66,8 +67,15 @@ export function useThreadListV2(input: {
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
+  /** With Sidebar folders on: the list's project scopes and the collapsed folder rows. */
+  readonly sidebarFolders?: {
+    readonly projectScopes: ReadonlyArray<Pick<HomeProjectScope, "key" | "title" | "projectRefs">>;
+    readonly collapsedFolders: ReadonlyArray<string>;
+  } | null;
 }) {
   const { threads, workingShelfEnabled } = input;
+  const sidebarFolders = input.sidebarFolders ?? null;
+  const foldersEnabled = sidebarFolders !== null;
   const layoutTime = useMemo(
     () => threadListV2LayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
     [threads, input.now, input.searchQuery],
@@ -100,9 +108,10 @@ export function useThreadListV2(input: {
           queuedThreadKeys: input.queuedThreadKeys,
         }),
       });
+    // Inside folders the active order is each folder's own, so active rows do not move here.
     return new Map([
       ...sectionAvailability("pinned"),
-      ...(workingShelfEnabled ? [] : sectionAvailability("active")),
+      ...(workingShelfEnabled || foldersEnabled ? [] : sectionAvailability("active")),
     ]);
   }, [
     threads,
@@ -114,6 +123,7 @@ export function useThreadListV2(input: {
     input.snoozeEnvironmentIds,
     input.queuedThreadKeys,
     workingShelfEnabled,
+    foldersEnabled,
   ]);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const scopes = useMemo(
@@ -154,6 +164,7 @@ export function useThreadListV2(input: {
         settledShelfExpanded: input.settledShelfExpanded,
         selectedThreadKey: input.selectedThreadKey,
         isListedSettled: isListed,
+        sortActiveBySend: foldersEnabled,
         unloadedSettledCount: unloadedCount(
           threads.filter(
             (thread) =>
@@ -188,6 +199,7 @@ export function useThreadListV2(input: {
       isListed,
       unloadedCount,
       scopes,
+      foldersEnabled,
     ],
   );
   useOlderSettledShelfGrowth(olderSettledShelf, layout.listedSettledThreads);
@@ -210,6 +222,29 @@ export function useThreadListV2(input: {
         (searchQuery.length === 0 || pendingTask.title.toLocaleLowerCase().includes(searchQuery)),
     );
   }, [input.projectRefs, input.searchQuery, input.pendingTasks, input.environmentId]);
+  const searching = input.searchQuery.trim().length > 0;
+  // A search lists ranked matches across shelves, so it does not group into folders.
+  const folders = useMemo(() => {
+    if (sidebarFolders === null || searching) return undefined;
+    const scopeByProjectKey = new Map(
+      sidebarFolders.projectScopes.flatMap((scope) =>
+        scope.projectRefs.map(
+          (ref) =>
+            [
+              scopedProjectKey(ref.environmentId, ref.projectId),
+              { key: scope.key, title: scope.title },
+            ] as const,
+        ),
+      ),
+    );
+    const collapsed = new Set(sidebarFolders.collapsedFolders);
+    return {
+      projectOf: (thread: LayoutInput["threads"][number]) =>
+        scopeByProjectKey.get(scopedProjectKey(thread.environmentId, thread.projectId)) ?? null,
+      isCollapsed: (key: string) => collapsed.has(key),
+      selectedThreadKey: input.selectedThreadKey,
+    };
+  }, [sidebarFolders, searching, input.selectedThreadKey]);
   const items = useMemo(
     () =>
       buildThreadListV2ListItems({
@@ -230,6 +265,7 @@ export function useThreadListV2(input: {
         moveAvailability,
         shelfPreferencesLoading: !input.shelfPreferencesLoaded,
         resolve: keepMarked,
+        ...(folders === undefined ? {} : { folders }),
       }),
     [
       layout,
@@ -242,6 +278,7 @@ export function useThreadListV2(input: {
       input.queuedThreadKeys,
       moveAvailability,
       input.shelfPreferencesLoaded,
+      folders,
     ],
   );
   return { layout, items, contentOnlyThreadKeys, olderSettledShelf };

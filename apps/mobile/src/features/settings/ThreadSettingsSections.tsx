@@ -218,6 +218,8 @@ export function WorkingSectionSettings() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const workingShelfEnabled =
     AsyncResult.isSuccess(preferences) && preferences.value.workingShelfEnabled !== false;
+  const sidebarFoldersEnabled =
+    AsyncResult.isSuccess(preferences) && preferences.value.sidebarFoldersEnabled === true;
 
   return (
     <View className="gap-3">
@@ -230,12 +232,27 @@ export function WorkingSectionSettings() {
             void savePreferences({ workingShelfEnabled: value });
           }}
         />
+        <SettingsSwitchRow
+          icon="folder"
+          label={gt("Sidebar folders")}
+          value={sidebarFoldersEnabled}
+          onValueChange={(value) => {
+            void savePreferences({ sidebarFoldersEnabled: value });
+          }}
+        />
       </SettingsSection>
       <Text className="px-2 text-sm text-foreground-muted">
         <T>
           Fold working and monitoring threads into a Working section. They return to the top of the
           list when they need you. While this is on, active threads are ordered by time and cannot
           be moved.
+        </T>
+      </Text>
+      <Text className="px-2 text-sm text-foreground-muted">
+        <T>
+          Sidebar folders group active threads by project and by your folders, and list threads an
+          agent started under the thread that started them, as on desktop. While this is on, the
+          Working section is off and active threads cannot be moved up or down.
         </T>
       </Text>
     </View>

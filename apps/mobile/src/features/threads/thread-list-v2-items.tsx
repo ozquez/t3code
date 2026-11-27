@@ -37,7 +37,7 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { memo, useCallback, useMemo, useState, type ComponentProps } from "react";
+import { memo, useCallback, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { Platform, Pressable, Text as RNText, useWindowDimensions, View } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
@@ -76,6 +76,11 @@ import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regenerati
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
 import { useCanShareWithGuest } from "./useCanShareWithGuest";
+import {
+  buildThreadListV2FolderMenuAction,
+  threadListFolderCollapseKey,
+  type ThreadListV2FolderPlacement,
+} from "./threadListFolders";
 import {
   threadListV2ShowMoreAccessibilityLabel,
   resolveThreadListV2SnoozeGateExpiryMs,
@@ -387,6 +392,174 @@ export const ThreadListV2SettledShelfHeader = memo(function ThreadListV2SettledS
 ) {
   return <ThreadListV2ShelfHeader {...props} kind="settled" />;
 });
+
+/** A project with Sidebar folders on; tapping it collapses the project's threads. */
+export const ThreadListV2ProjectFolderHeader = memo(
+  function ThreadListV2ProjectFolderHeader(props: {
+    readonly projectKey: string;
+    readonly title: string;
+    readonly count: number;
+    readonly expanded: boolean;
+    readonly onToggleCollapsed: (key: string) => void;
+    readonly pane?: "screen" | "sidebar";
+  }) {
+    const gt = useGT();
+    const { projectKey, onToggleCollapsed } = props;
+    return (
+      <ThreadListV2Section
+        label={
+          props.expanded
+            ? props.title
+            : gt("{label} ({count})", { label: props.title, count: props.count })
+        }
+        pane={props.pane}
+        disclosure={{
+          expanded: props.expanded,
+          onToggle: () => onToggleCollapsed(threadListFolderCollapseKey.project(projectKey)),
+          accessibilityLabel: gt("{title}, {count, plural, one {# thread} other {# threads}}", {
+            title: props.title,
+            count: props.count,
+          }),
+          accessibilityHint: props.expanded
+            ? gt("Collapses the project's threads.")
+            : gt("Expands the project's threads."),
+        }}
+      />
+    );
+  },
+);
+
+const FOLDER_INDENT_STEP = 16;
+
+/**
+ * A user folder (a `folder:<path>` thread tag) inside a project. Tapping collapses it;
+ * long-pressing offers Rename folder and Ungroup folder.
+ */
+export const ThreadListV2ThreadFolderRow = memo(function ThreadListV2ThreadFolderRow(props: {
+  readonly projectKey: string;
+  readonly path: string;
+  readonly name: string;
+  readonly depth: number;
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly onToggleCollapsed: (key: string) => void;
+  readonly onFolderAction: (projectKey: string, path: string, action: string) => void;
+  readonly pane?: "screen" | "sidebar";
+}) {
+  const gt = useGT();
+  const { projectKey, path, onToggleCollapsed, onFolderAction } = props;
+  const sidebarPane = props.pane === "sidebar";
+  const actions = useMemo<MenuAction[]>(
+    () => [
+      { id: "rename-folder", title: gt("Rename folder"), image: "pencil" },
+      { id: "ungroup-folder", title: gt("Ungroup folder"), image: "folder" },
+    ],
+    [gt],
+  );
+  return (
+    <Menu
+      accessibilityLabel={props.name}
+      actions={actions}
+      onPressAction={({ nativeEvent }) => onFolderAction(projectKey, path, nativeEvent.event)}
+      shouldOpenOnLongPress
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt("{name}, {count, plural, one {# thread} other {# threads}}", {
+          name: props.name,
+          count: props.count,
+        })}
+        accessibilityState={{ expanded: props.expanded }}
+        onPress={() => onToggleCollapsed(threadListFolderCollapseKey.folder(projectKey, path))}
+        className={cn("h-9 flex-row items-center gap-2", sidebarPane ? "px-3" : "px-5")}
+        style={({ pressed }) => ({
+          opacity: pressed ? 0.6 : 1,
+          paddingLeft: (sidebarPane ? 12 : 20) + props.depth * FOLDER_INDENT_STEP,
+        })}
+      >
+        <SymbolView
+          name="folder"
+          size={13}
+          tintColorClassName={
+            sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+          }
+          type="monochrome"
+        />
+        <Text
+          numberOfLines={1}
+          className={cn(
+            "flex-1 text-sm",
+            sidebarPane ? "text-drawer-foreground" : "text-foreground-secondary",
+          )}
+        >
+          {props.name}
+        </Text>
+        {props.expanded ? null : (
+          <Text className="text-xs text-foreground-tertiary">{props.count}</Text>
+        )}
+        <SymbolView
+          name="chevron.down"
+          size={10}
+          tintColorClassName={
+            sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+          }
+          type="monochrome"
+          style={{ transform: [{ rotate: props.expanded ? "0deg" : "-90deg" }] }}
+        />
+      </Pressable>
+    </Menu>
+  );
+});
+
+/**
+ * Indents a thread row by its folder depth and, for a thread with threads nested under it,
+ * leads with a chevron that collapses them (and their count while collapsed).
+ */
+export function ThreadListV2FolderIndent(props: {
+  readonly placement: ThreadListV2FolderPlacement;
+  readonly threadKey: string;
+  readonly title: string;
+  readonly onToggleCollapsed: (key: string) => void;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const { placement, threadKey, onToggleCollapsed } = props;
+  return (
+    <View
+      className="flex-row items-center"
+      style={{ paddingLeft: placement.depth * FOLDER_INDENT_STEP }}
+    >
+      <View className="w-6 items-center">
+        {placement.nestedCount > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              placement.nestedCollapsed
+                ? gt("Show threads started from {title}", { title: props.title })
+                : gt("Hide threads started from {title}", { title: props.title })
+            }
+            accessibilityState={{ expanded: !placement.nestedCollapsed }}
+            hitSlop={8}
+            onPress={() => onToggleCollapsed(threadListFolderCollapseKey.children(threadKey))}
+            className="items-center"
+          >
+            <SymbolView
+              name="chevron.down"
+              size={10}
+              tintColorClassName="accent-foreground-muted"
+              type="monochrome"
+              style={{ transform: [{ rotate: placement.nestedCollapsed ? "-90deg" : "0deg" }] }}
+            />
+            {placement.nestedCollapsed ? (
+              <Text className="text-2xs text-foreground-tertiary">{placement.nestedCount}</Text>
+            ) : null}
+          </Pressable>
+        ) : null}
+      </View>
+      <View className="flex-1">{props.children}</View>
+    </View>
+  );
+}
 
 export const ThreadListV2ShowMoreRow = memo(function ThreadListV2ShowMoreRow(props: {
   readonly pane?: "screen" | "sidebar";
@@ -794,6 +967,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly searchMatch?: EnvironmentThreadSearchMatch;
   readonly searchQuery?: string;
   readonly simultaneousSwipeGesture?: ComponentProps<typeof ThreadSwipeable>["simultaneousWith"];
+  /** With Sidebar folders on: its place in the folder tree, for the Move to folder menu. */
+  readonly folderPlacement?: ThreadListV2FolderPlacement;
+  /** Runs a Move to folder action; false for any other menu action. */
+  readonly onFolderMenuAction?: (thread: EnvironmentThreadShell, action: string) => boolean;
 }) {
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const titleTypography = useScaledTextRole("body");
@@ -817,6 +994,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onRenameThread,
     onRegenerateThreadTitle,
     onNewThreadOnBranch,
+    onFolderMenuAction,
     onSettleThread,
     onSnoozeThread,
     onUnsnoozeThread,
@@ -1103,6 +1281,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       isRegeneratingTitle,
     ],
   );
+  const folderPlacement = props.folderPlacement;
+  const folderMenuAction = useMemo(
+    () =>
+      folderPlacement === undefined ? null : buildThreadListV2FolderMenuAction(folderPlacement, m),
+    [folderPlacement, m],
+  );
   const menuActions = useMemo<MenuAction[]>(() => {
     const nested = Platform.OS === "ios";
     const localized = (action: MenuAction): MenuAction => ({ ...action, title: m(action.title) });
@@ -1121,6 +1305,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt("Share with guest"), image: "person.badge.plus" }]
         : []),
+      ...(folderMenuAction === null ? [] : [folderMenuAction]),
     ];
     if (snoozedRow) {
       return layoutThreadListV2RowMenuActions(
@@ -1212,9 +1397,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     swipeActions.secondary,
     thread.branch,
     titleMenuItems,
+    folderMenuAction,
   ]);
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
+      if (onFolderMenuAction?.(thread, nativeEvent.event) === true) return;
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
@@ -1299,6 +1486,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       setCustomSnoozeOpen,
       snoozePresets,
       props.snoozePresets,
+      onFolderMenuAction,
     ],
   );
   const primaryAction = useMemo(() => {

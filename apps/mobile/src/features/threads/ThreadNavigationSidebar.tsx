@@ -62,13 +62,17 @@ import { useFabScroll } from "../home/FabScrollContext";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColumn";
 import {
+  ThreadListV2FolderIndent,
   ThreadListV2PendingRow,
+  ThreadListV2ProjectFolderHeader,
   ThreadListV2Row,
   ThreadListV2SettledShelfHeader,
   ThreadListV2ShowMoreRow,
   ThreadListV2SnoozedShelfHeader,
+  ThreadListV2ThreadFolderRow,
   ThreadListV2WorkingShelfHeader,
 } from "./thread-list-v2-items";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
@@ -149,6 +153,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     moveThread,
     renameThread,
     regenerateThreadTitle,
+    runThreadFolderMenuAction,
+    renameThreadFolder,
+    ungroupThreadFolder,
   } = useThreadListActions();
   const pendingTasks = usePendingNewTasks();
   const launchingThreads = useLaunchingThreads(threads);
@@ -254,7 +261,28 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
+    sidebarFoldersEnabled,
+    collapsedFolders,
+    toggleFolderCollapsed,
   } = useThreadListV2ShelfPreferences();
+  const sidebarFolders = useMemo(
+    () => (sidebarFoldersEnabled ? { projectScopes, collapsedFolders } : null),
+    [sidebarFoldersEnabled, projectScopes, collapsedFolders],
+  );
+  // Rename and Ungroup act on the folder's threads in its project scope.
+  const handleFolderAction = useStableCallback(
+    (projectKey: string, path: string, action: string) => {
+      const scope = projectScopes.find((candidate) => candidate.key === projectKey);
+      if (scope === undefined) return;
+      const scopeThreads = threads.filter((thread) =>
+        scope.projectRefs.some(
+          (ref) => ref.environmentId === thread.environmentId && ref.projectId === thread.projectId,
+        ),
+      );
+      if (action === "rename-folder") renameThreadFolder(scopeThreads, path);
+      if (action === "ungroup-folder") ungroupThreadFolder(scopeThreads, path);
+    },
+  );
   const now = useThreadListNow(threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
@@ -297,6 +325,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
+    sidebarFolders,
   });
   const listItems: readonly SidebarListItem[] =
     settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
@@ -366,6 +395,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     listEnvironments,
     threadSearchMatchByKey,
     workingShelfEnabled,
+    sidebarFoldersEnabled,
   };
   useThreadJumpShortcuts(listItems, handleSelectThread, props.onOpenPendingTask);
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
@@ -413,10 +443,35 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           />
         );
       }
+      case "v2-project-folder":
+        return (
+          <ThreadListV2ProjectFolderHeader
+            projectKey={item.projectKey}
+            title={item.title}
+            count={item.count}
+            expanded={item.expanded}
+            onToggleCollapsed={toggleFolderCollapsed}
+            pane="sidebar"
+          />
+        );
+      case "v2-thread-folder":
+        return (
+          <ThreadListV2ThreadFolderRow
+            projectKey={item.projectKey}
+            path={item.path}
+            name={item.name}
+            depth={item.depth}
+            count={item.count}
+            expanded={item.expanded}
+            onToggleCollapsed={toggleFolderCollapsed}
+            onFolderAction={handleFolderAction}
+            pane="sidebar"
+          />
+        );
       case "v2-thread": {
         const thread = item.item.thread;
         const scopeKey = scopedProjectKey(thread.environmentId, thread.projectId);
-        return (
+        const row = (
           <ThreadListV2Row
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
@@ -473,8 +528,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             reorderSupported={
               item.item.pinned
                 ? pinReorderEnvironmentIds.has(thread.environmentId)
-                : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
+                : !workingShelfEnabled &&
+                  !sidebarFoldersEnabled &&
+                  activeReorderEnvironmentIds.has(thread.environmentId)
             }
+            {...(item.folder === undefined
+              ? {}
+              : { folderPlacement: item.folder, onFolderMenuAction: runThreadFolderMenuAction })}
             canMoveUp={item.canMoveUp}
             canMoveDown={item.canMoveDown}
             onSnoozeThread={snoozeThread}
@@ -488,6 +548,18 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onSwipeableWillOpen={handleSwipeableWillOpen}
             simultaneousSwipeGesture={sidebarScrollGesture}
           />
+        );
+        return item.folder === undefined ? (
+          row
+        ) : (
+          <ThreadListV2FolderIndent
+            placement={item.folder}
+            threadKey={scopedThreadKey(thread.environmentId, thread.id)}
+            title={thread.title}
+            onToggleCollapsed={toggleFolderCollapsed}
+          >
+            {row}
+          </ThreadListV2FolderIndent>
         );
       }
       case "v2-working-shelf":

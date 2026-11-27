@@ -1,6 +1,8 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
+import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
+import { threadFolderLabel, threadFolderName } from "@t3tools/client-runtime/state/thread-folders";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
@@ -547,8 +549,14 @@ function ThreadRouteContent(
       : scopeThreadRef(delegatedFrom.environmentId, delegatedFrom.threadId);
   // The title it had at delegation, until this client sees the parent itself.
   const delegatedFromThread = useThreadShell(delegatedFromRef);
+  const { sidebarFoldersEnabled } = useThreadListV2ShelfPreferences();
+  // With Sidebar folders on, the folder path follows the project, as in the desktop breadcrumb.
+  const selectedThreadFolder = sidebarFoldersEnabled
+    ? threadFolderName(selectedThread?.tags)
+    : null;
   const headerSubtitle = [
     selectedThreadProject?.title ?? null,
+    selectedThreadFolder === null ? null : threadFolderLabel(selectedThreadFolder),
     selectedEnvironmentConnection?.environmentLabel ?? null,
     // A linked environment's delegated task names its parent; other linked work its origin.
     delegatedFrom !== null

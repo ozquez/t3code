@@ -73,13 +73,18 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import {
+  ThreadListV2FolderIndent,
   ThreadListV2PendingRow,
+  ThreadListV2ProjectFolderHeader,
   ThreadListV2Row,
   ThreadListV2SettledShelfHeader,
   ThreadListV2ShowMoreRow,
   ThreadListV2SnoozedShelfHeader,
+  ThreadListV2ThreadFolderRow,
   ThreadListV2WorkingShelfHeader,
 } from "../threads/thread-list-v2-items";
+import { useThreadListActions } from "./useThreadListActions";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
@@ -396,7 +401,30 @@ export function HomeScreen(props: HomeScreenProps) {
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
+    sidebarFoldersEnabled,
+    collapsedFolders,
+    toggleFolderCollapsed,
   } = useThreadListV2ShelfPreferences();
+  const { runThreadFolderMenuAction, renameThreadFolder, ungroupThreadFolder } =
+    useThreadListActions();
+  const sidebarFolders = useMemo(
+    () => (sidebarFoldersEnabled ? { projectScopes, collapsedFolders } : null),
+    [sidebarFoldersEnabled, projectScopes, collapsedFolders],
+  );
+  // Rename and Ungroup act on the folder's threads in its project scope.
+  const handleFolderAction = useStableCallback(
+    (projectKey: string, path: string, action: string) => {
+      const scope = projectScopes.find((candidate) => candidate.key === projectKey);
+      if (scope === undefined) return;
+      const scopeThreads = props.threads.filter((thread) =>
+        scope.projectRefs.some(
+          (ref) => ref.environmentId === thread.environmentId && ref.projectId === thread.projectId,
+        ),
+      );
+      if (action === "rename-folder") renameThreadFolder(scopeThreads, path);
+      if (action === "ungroup-folder") ungroupThreadFolder(scopeThreads, path);
+    },
+  );
   const now = useThreadListNow(props.threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
@@ -439,6 +467,7 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
+    sidebarFolders,
   });
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
@@ -527,8 +556,35 @@ export function HomeScreen(props: HomeScreenProps) {
         />
       );
     }
+    if (item.type === "v2-project-folder") {
+      return (
+        <ThreadListV2ProjectFolderHeader
+          projectKey={item.projectKey}
+          title={item.title}
+          count={item.count}
+          expanded={item.expanded}
+          onToggleCollapsed={toggleFolderCollapsed}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+        />
+      );
+    }
+    if (item.type === "v2-thread-folder") {
+      return (
+        <ThreadListV2ThreadFolderRow
+          projectKey={item.projectKey}
+          path={item.path}
+          name={item.name}
+          depth={item.depth}
+          count={item.count}
+          expanded={item.expanded}
+          onToggleCollapsed={toggleFolderCollapsed}
+          onFolderAction={handleFolderAction}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+        />
+      );
+    }
     const thread = item.item.thread;
-    return (
+    const row = (
       <ThreadListV2Row
         pane={sidebarSurface ? "sidebar" : "screen"}
         selected={scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey}
@@ -580,8 +636,13 @@ export function HomeScreen(props: HomeScreenProps) {
         reorderSupported={
           item.item.pinned
             ? pinReorderEnvironmentIds.has(thread.environmentId)
-            : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
+            : !workingShelfEnabled &&
+              !sidebarFoldersEnabled &&
+              activeReorderEnvironmentIds.has(thread.environmentId)
         }
+        {...(item.folder === undefined
+          ? {}
+          : { folderPlacement: item.folder, onFolderMenuAction: runThreadFolderMenuAction })}
         canMoveUp={item.canMoveUp}
         canMoveDown={item.canMoveDown}
         onSnoozeThread={handleSnoozeThread}
@@ -597,6 +658,18 @@ export function HomeScreen(props: HomeScreenProps) {
         activationKey={item.key}
       />
     );
+    return item.folder === undefined ? (
+      row
+    ) : (
+      <ThreadListV2FolderIndent
+        placement={item.folder}
+        threadKey={scopedThreadKey(thread.environmentId, thread.id)}
+        title={thread.title}
+        onToggleCollapsed={toggleFolderCollapsed}
+      >
+        {row}
+      </ThreadListV2FolderIndent>
+    );
   };
   const v2KeyExtractor = (item: ThreadListV2ListItem) => item.key;
 
@@ -611,6 +684,7 @@ export function HomeScreen(props: HomeScreenProps) {
     selectedThreadKey,
     threadSearchMatchByKey,
     workingShelfEnabled,
+    sidebarFoldersEnabled,
   };
 
   const hasAnyThreads =

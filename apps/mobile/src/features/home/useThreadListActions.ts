@@ -8,6 +8,18 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
 import { msg } from "gt-react-native";
+import {
+  joinThreadFolderPath,
+  normalizeThreadFolderName,
+  planThreadFolderMove,
+  planThreadFolderRebase,
+  threadFolderLabel,
+  threadFolderName,
+  threadFolderNameMaxLength,
+  threadFolderParent,
+  threadFolderSegments,
+  threadFolderSubtreeSuffixLength,
+} from "@t3tools/client-runtime/state/thread-folders";
 import { useRef } from "react";
 
 import { withThreadDismissal } from "./thread-dismissal";
@@ -264,6 +276,18 @@ export function useThreadListActions(): {
   ) => Promise<boolean>;
   readonly renameThread: (thread: EnvironmentThreadShell) => void;
   readonly regenerateThreadTitle: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  /** Runs a row menu's "Move to folder" action; false for any other action. */
+  readonly runThreadFolderMenuAction: (thread: EnvironmentThreadShell, action: string) => boolean;
+  /** Renames the folder at `path` for its threads and subfolders among `threads`. */
+  readonly renameThreadFolder: (
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    path: string,
+  ) => void;
+  /** Moves the folder's threads and subfolders up one level. */
+  readonly ungroupThreadFolder: (
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    path: string,
+  ) => void;
 } {
   const executeAction = useThreadActionExecutor();
   const snoozeMutation = useAtomCommand(threadEnvironment.snooze, { reportFailure: false });
@@ -693,6 +717,131 @@ export function useThreadListActions(): {
     });
   };
 
+  const setThreadTag = useAtomCommand(threadEnvironment.setTag, { reportFailure: false });
+  // A thread's tag changes go out together, so it moves between folders in one step.
+  const moveThreadsToFolder = async (
+    moves: ReadonlyArray<{
+      readonly thread: EnvironmentThreadShell;
+      readonly folder: string | null;
+    }>,
+  ) => {
+    const outcomes = await Promise.all(
+      moves.map(async ({ thread, folder }) => {
+        const results = await Promise.all(
+          planThreadFolderMove(thread.tags, folder).map((change) =>
+            setThreadTag({
+              environmentId: thread.environmentId,
+              input: { threadId: thread.id, tag: change.tag, tagged: change.tagged },
+            }),
+          ),
+        );
+        return results.every((result) => result._tag === "Success");
+      }),
+    );
+    const failed = outcomes.filter((moved) => !moved).length;
+    if (failed > 0) {
+      Dialog.alert(
+        m(msg("Could not move threads")),
+        m(
+          msg("{count, plural, one {# thread} other {# threads}} could not be moved.", {
+            count: failed,
+          }),
+        ),
+      );
+    } else {
+      selectionHaptic();
+    }
+  };
+  const askFolderName = (request: {
+    readonly title: string;
+    readonly initialValue?: string;
+    readonly parent: string | null;
+    readonly reservedLength?: number;
+    readonly onName: (name: string) => void;
+  }) =>
+    Dialog.prompt({
+      title: request.title,
+      initialValue: request.initialValue ?? "",
+      confirmText: m(msg("Save", { $context: "verb, confirms a folder name" })),
+      onConfirm: (input) => {
+        const name = normalizeThreadFolderName(input, request.parent, request.reservedLength ?? 0);
+        if (name === null) {
+          Dialog.alert(
+            m(msg("Could not name folder")),
+            m(
+              msg("Enter a folder name of 1 to {max} characters, without “/”.", {
+                max: threadFolderNameMaxLength(request.parent, request.reservedLength ?? 0),
+              }),
+            ),
+          );
+          return;
+        }
+        request.onName(name);
+      },
+    });
+  const runThreadFolderMenuAction = (thread: EnvironmentThreadShell, action: string) => {
+    if (action.startsWith("folder-move:")) {
+      void moveThreadsToFolder([{ thread, folder: action.slice("folder-move:".length) }]);
+      return true;
+    }
+    const current = threadFolderName(thread.tags);
+    switch (action) {
+      case "folder-remove":
+        void moveThreadsToFolder([{ thread, folder: null }]);
+        return true;
+      case "folder-new":
+        askFolderName({
+          title: m(msg("New folder")),
+          parent: null,
+          onName: (name) => void moveThreadsToFolder([{ thread, folder: name }]),
+        });
+        return true;
+      case "folder-new-sub":
+        if (current === null) return true;
+        askFolderName({
+          title: m(msg("New subfolder in {folder}", { folder: threadFolderLabel(current) })),
+          parent: current,
+          onName: (name) =>
+            void moveThreadsToFolder([{ thread, folder: joinThreadFolderPath(current, name) }]),
+        });
+        return true;
+      default:
+        return false;
+    }
+  };
+  // Renaming or ungrouping moves every thread of the folder and its subfolders at once.
+  const rebaseThreadFolder = (
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    path: string,
+    to: string | null,
+  ) => {
+    const moves = planThreadFolderRebase(threads, path, to);
+    if (moves === null) {
+      Dialog.alert(m(msg("Could not move threads")), m(msg("A subfolder path would be too long.")));
+      return;
+    }
+    void moveThreadsToFolder(
+      moves.flatMap(({ folder, threads: members }) =>
+        members.map((thread) => ({ thread, folder })),
+      ),
+    );
+  };
+  const renameThreadFolder = (threads: ReadonlyArray<EnvironmentThreadShell>, path: string) => {
+    const parent = threadFolderParent(path);
+    askFolderName({
+      title: m(msg("Rename folder")),
+      initialValue: threadFolderSegments(path).at(-1) ?? path,
+      parent,
+      reservedLength: threadFolderSubtreeSuffixLength(threads, path),
+      onName: (name) => {
+        const target = joinThreadFolderPath(parent, name);
+        if (target !== path) rebaseThreadFolder(threads, path, target);
+      },
+    });
+  };
+  const ungroupThreadFolder = (threads: ReadonlyArray<EnvironmentThreadShell>, path: string) =>
+    rebaseThreadFolder(threads, path, threadFolderParent(path));
+
   // Plan against the complete section so filtering does not change a move.
   const reorderPinnedMutation = useAtomCommand(threadEnvironment.reorderPin, {
     reportFailure: false,
@@ -881,6 +1030,17 @@ export function useThreadListActions(): {
     ),
     regenerateThreadTitle: useStableCallback((thread: EnvironmentThreadShell) =>
       regenerateThreadTitle(liveThread(thread)),
+    ),
+    runThreadFolderMenuAction: useStableCallback((thread: EnvironmentThreadShell, action: string) =>
+      runThreadFolderMenuAction(liveThread(thread), action),
+    ),
+    renameThreadFolder: useStableCallback(
+      (threads: ReadonlyArray<EnvironmentThreadShell>, path: string) =>
+        renameThreadFolder(threads.map(liveThread), path),
+    ),
+    ungroupThreadFolder: useStableCallback(
+      (threads: ReadonlyArray<EnvironmentThreadShell>, path: string) =>
+        ungroupThreadFolder(threads.map(liveThread), path),
     ),
   };
 }
