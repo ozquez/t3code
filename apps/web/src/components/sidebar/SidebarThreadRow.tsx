@@ -51,6 +51,7 @@ import {
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
+  MessageSquareIcon,
   PinIcon,
   PinOffIcon,
   ShieldQuestionIcon,
@@ -615,6 +616,11 @@ type SidebarThreadRowProps = {
   navigationParent?: string | undefined;
   /** Levels of user folders it sits in inside its project folder; each indents the row. */
   folderDepth?: number | undefined;
+  /**
+   * With Sidebar folders on, a folder-variant row leads with a thread icon where a folder row
+   * shows its folder icon, so threads and subfolders read as one level.
+   */
+  showThreadIcon?: boolean | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -1373,8 +1379,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
-                // Lines titles up with the folder name, past its chevron and icon.
-                inFolder && "ps-9",
+                // Lines titles up with the project name, or with folder names past the thread icon.
+                inFolder && (props.showThreadIcon ? "ps-10" : "ps-9"),
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -1387,7 +1393,19 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+          <div
+            className={multiline ? "relative flex h-6 min-w-0 items-center gap-2.5" : "contents"}
+          >
+            {inFolder && props.showThreadIcon ? (
+              // In the row's start padding, where a folder row draws its folder icon.
+              <MessageSquareIcon
+                aria-hidden
+                className={cn(
+                  "pointer-events-none absolute top-1/2 size-3.5 -translate-y-1/2 text-sidebar-muted-foreground",
+                  multiline ? "-start-5.5" : "start-4.5",
+                )}
+              />
+            ) : null}
             {inFolder ? null : (
               <span
                 className={cn(
