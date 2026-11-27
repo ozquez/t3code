@@ -84,7 +84,8 @@ import {
   ThreadListV2ThreadFolderRow,
   ThreadListV2WorkingShelfHeader,
 } from "../threads/thread-list-v2-items";
-import { useThreadListActions } from "./useThreadListActions";
+import { useLandPendingThreadFolders, useThreadListActions } from "./useThreadListActions";
+import { threadFolderNewThreadProject } from "../threads/threadListFolders";
 import {
   ThreadFolderDragProvider,
   useThreadFolderDragController,
@@ -162,7 +163,8 @@ interface HomeScreenProps {
   readonly onSelectPendingTask: (pendingTask: PendingNewTask) => void;
   readonly onDeletePendingTask: (pendingTask: PendingNewTask) => void;
   readonly onNewThreadOnBranch: (thread: EnvironmentThreadShell) => void;
-  readonly onNewThreadInProject: (project: EnvironmentProject) => void;
+  /** With `folder`, the thread lands in that sidebar folder once the server creates it. */
+  readonly onNewThreadInProject: (project: EnvironmentProject, folder?: string) => void;
 }
 
 const ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT = 72;
@@ -412,11 +414,12 @@ export function HomeScreen(props: HomeScreenProps) {
   } = useThreadListV2ShelfPreferences();
   const { runThreadFolderMenuAction, renameThreadFolder, ungroupThreadFolder } =
     useThreadListActions();
+  useLandPendingThreadFolders();
   const sidebarFolders = useMemo(
     () => (sidebarFoldersEnabled ? { projectScopes, collapsedFolders } : null),
     [sidebarFoldersEnabled, projectScopes, collapsedFolders],
   );
-  // Rename and Ungroup act on the folder's threads in its project scope.
+  // New thread, Rename and Ungroup act on the folder's threads in its project scope.
   const handleFolderAction = useStableCallback(
     (projectKey: string, path: string, action: string) => {
       const scope = projectScopes.find((candidate) => candidate.key === projectKey);
@@ -426,6 +429,15 @@ export function HomeScreen(props: HomeScreenProps) {
           (ref) => ref.environmentId === thread.environmentId && ref.projectId === thread.projectId,
         ),
       );
+      if (action === "new-thread-in-folder") {
+        const target = threadFolderNewThreadProject(scope.projectRefs, scopeThreads, path);
+        const project = props.projects.find(
+          (candidate) =>
+            candidate.environmentId === target?.environmentId && candidate.id === target.projectId,
+        );
+        if (project !== undefined) props.onNewThreadInProject(project, path);
+        return;
+      }
       if (action === "rename-folder") renameThreadFolder(scopeThreads, path);
       if (action === "ungroup-folder") ungroupThreadFolder(scopeThreads, path);
     },

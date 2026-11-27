@@ -363,6 +363,10 @@
       "types": "./src/state/threadFolderDrop.ts",
       "default": "./src/state/threadFolderDrop.ts"
     },
+    "./state/thread-folder-pending": {
+      "types": "./src/state/threadFolderPending.ts",
+      "default": "./src/state/threadFolderPending.ts"
+    },
     "./state/relay": {
       "types": "./src/state/relayDiscovery.ts",
       "default": "./src/state/relayDiscovery.ts"

@@ -12,7 +12,9 @@ import type { ThreadListV2ListItem, ThreadListV2ThreadListItem } from "./threadL
 import {
   buildThreadListV2FolderDropTargets,
   buildThreadListV2FolderMenuAction,
+  buildThreadListV2ThreadFolderRowActions,
   groupThreadListV2Folders,
+  threadFolderNewThreadProject,
   resolveThreadListV2FolderDropHighlight,
   threadListV2FolderDropIdOf,
   threadListV2RowAt,
@@ -331,6 +333,45 @@ describe("threadListV2RowAt", () => {
         ],
         15,
       ),
+    ).toBeNull();
+  });
+});
+
+describe("buildThreadListV2ThreadFolderRowActions", () => {
+  it("offers a new thread in the folder first, then rename and ungroup", () => {
+    expect(
+      buildThreadListV2ThreadFolderRowActions().map((action) => [
+        action.id,
+        action.title,
+        action.image,
+      ]),
+    ).toEqual([
+      ["new-thread-in-folder", "New thread in folder", "square.and.pencil"],
+      ["rename-folder", "Rename folder", "pencil"],
+      ["ungroup-folder", "Ungroup folder", "folder"],
+    ]);
+  });
+});
+
+describe("threadFolderNewThreadProject", () => {
+  const refA = { environmentId, projectId: projectA };
+  const refB = { environmentId, projectId: projectB };
+
+  it("starts the thread in the project that holds the folder or one of its subfolders", () => {
+    const threads = [
+      thread("loose-a", { project: projectA }),
+      thread("other-folder-a", { project: projectA, tags: ["folder:Ops"] }),
+      thread("ingest-b", { project: projectB, tags: ["folder:Data/Ingest"] }),
+    ];
+    expect(threadFolderNewThreadProject([refA, refB], threads, "Data")).toEqual(refB);
+    expect(threadFolderNewThreadProject([refA, refB], threads, "Data/Ingest")).toEqual(refB);
+    expect(threadFolderNewThreadProject([refA, refB], threads, "Ops")).toEqual(refA);
+  });
+
+  it("falls back to the scope's first project, and to none without projects", () => {
+    expect(threadFolderNewThreadProject([refA, refB], [], "Data")).toEqual(refA);
+    expect(
+      threadFolderNewThreadProject([], [thread("t", { tags: ["folder:Data"] })], "Data"),
     ).toBeNull();
   });
 });

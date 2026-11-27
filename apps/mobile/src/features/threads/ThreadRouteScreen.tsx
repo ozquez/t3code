@@ -2,7 +2,13 @@ import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
-import { threadFolderLabel, threadFolderName } from "@t3tools/client-runtime/state/thread-folders";
+import { threadFolderLabel } from "@t3tools/client-runtime/state/thread-folders";
+import {
+  readPendingThreadFolder,
+  resolveThreadFolderPath,
+  subscribePendingThreadFolders,
+} from "@t3tools/client-runtime/state/thread-folder-pending";
+import { useLandPendingThreadFolders } from "../home/useThreadListActions";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
@@ -22,6 +28,7 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useGT, useMessages } from "gt-react-native";
@@ -136,6 +143,13 @@ import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+
+/** The folder a thread started from a folder row waits to land in, if any. */
+function usePendingThreadFolder(threadKey: string | null): string | null {
+  return useSyncExternalStore(subscribePendingThreadFolders, () =>
+    threadKey === null ? null : readPendingThreadFolder(threadKey),
+  );
+}
 
 function firstRouteParam(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
@@ -380,6 +394,7 @@ function ThreadRouteContent(
     selectedEnvironmentConnection,
   } = useThreadSelection();
   useRememberThreadProject(selectedThreadProject);
+  useLandPendingThreadFolders();
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
@@ -551,8 +566,14 @@ function ThreadRouteContent(
   const delegatedFromThread = useThreadShell(delegatedFromRef);
   const { sidebarFoldersEnabled } = useThreadListV2ShelfPreferences();
   // With Sidebar folders on, the folder path follows the project, as in the desktop breadcrumb.
+  // A thread started from a folder row shows that folder until its folder tag arrives.
+  const pendingThreadFolder = usePendingThreadFolder(
+    selectedThread === null
+      ? null
+      : scopedThreadKey(selectedThread.environmentId, selectedThread.id),
+  );
   const selectedThreadFolder = sidebarFoldersEnabled
-    ? threadFolderName(selectedThread?.tags)
+    ? resolveThreadFolderPath(selectedThread?.tags, pendingThreadFolder)
     : null;
   const headerSubtitle = [
     selectedThreadProject?.title ?? null,

@@ -3,6 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   buildThreadFolderTree,
   flattenThreadFolderTree,
+  isWithinThreadFolder,
   threadFolderLabel,
   threadFolderName,
   threadFolderNames,
@@ -251,6 +252,44 @@ export function buildThreadListV2FolderMenuAction(
           ]),
     ],
   };
+}
+
+/** A folder row's long-press menu: start a thread in it, rename it, ungroup it. */
+export function buildThreadListV2ThreadFolderRowActions(
+  resolve: MessageResolver = m,
+): MenuAction[] {
+  return [
+    {
+      id: "new-thread-in-folder",
+      title: resolve(msg("New thread in folder")),
+      image: "square.and.pencil",
+    },
+    { id: "rename-folder", title: resolve(msg("Rename folder")), image: "pencil" },
+    { id: "ungroup-folder", title: resolve(msg("Ungroup folder")), image: "folder" },
+  ];
+}
+
+/**
+ * The project a thread started from a folder row goes to: the first of the scope's projects
+ * that holds a thread in the folder or one of its subfolders, else the scope's first project.
+ */
+export function threadFolderNewThreadProject<
+  Ref extends { readonly environmentId: string; readonly projectId: string },
+>(
+  projectRefs: ReadonlyArray<Ref>,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  path: string,
+): Ref | null {
+  const holder = projectRefs.find((ref) =>
+    threads.some((thread) => {
+      if (thread.environmentId !== ref.environmentId || thread.projectId !== ref.projectId) {
+        return false;
+      }
+      const folder = threadFolderName(thread.tags);
+      return folder !== null && isWithinThreadFolder(folder, path);
+    }),
+  );
+  return holder ?? projectRefs[0] ?? null;
 }
 
 /**

@@ -14,7 +14,8 @@ import {
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
 import { threadFolderSegments } from "@t3tools/client-runtime/state/thread-folders";
-import { resolveThreadFolderPath, usePendingThreadFolder } from "../sidebar/threadFolderPending";
+import { resolveThreadFolderPath } from "@t3tools/client-runtime/state/thread-folder-pending";
+import { usePendingThreadFolder } from "../sidebar/threadFolderPending";
 import { threadNestParentId } from "../sidebar/threadNesting";
 import {
   Fragment,

@@ -311,7 +311,7 @@ import {
   forgetThreadFolder,
   rememberThreadFolder,
   takeCreatedThreadFolderMoves,
-} from "./sidebar/threadFolderPending";
+} from "@t3tools/client-runtime/state/thread-folder-pending";
 import {
   buildSidebarFolderDropTargets,
   projectFolderDropId,

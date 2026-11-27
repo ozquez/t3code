@@ -5,11 +5,17 @@ import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMar
 import { DraftThreadHeader } from "./DraftThreadHeader";
 import { useComposerAttachmentActions } from "../../state/use-composer-attachment-actions";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
-import { submittedThreadParams } from "./thread-route-state";
+import {
+  draftRouteFolder,
+  draftThreadHeaderSubtitle,
+  submittedThreadParams,
+} from "./thread-route-state";
+import { rememberThreadFolder } from "@t3tools/client-runtime/state/thread-folder-pending";
+import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { ThreadScreenBinding, ThreadScreenFallback } from "./ThreadScreenHost";
 import { draftThreadShell } from "./draft-thread-shell";
 import { useRememberThreadProject } from "./useRememberThreadProject";
-import { scopedProjectKey } from "../../lib/scopedEntities";
+import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
 import { AppBar } from "../../components/ui/AppBar";
@@ -167,10 +173,22 @@ export function NewTaskDraftScreen(props: {
   };
   readonly draftId?: string;
   readonly incomingShareId?: string;
+  /** The sidebar folder a thread started from a folder row lands in. */
+  readonly folder?: string;
 }) {
   const gt = useGT();
   const m = useMessages();
   const [creationMetadata] = useState(makeTurnCommandMetadata);
+  const { sidebarFoldersEnabled } = useThreadListV2ShelfPreferences();
+  const folderOf = (project: { readonly environmentId: string; readonly id: string } | null) =>
+    draftRouteFolder(
+      {
+        folder: props.folder,
+        environmentId: props.initialProjectRef?.environmentId,
+        projectId: props.initialProjectRef?.projectId,
+      },
+      project,
+    );
   const projects = useProjects();
   const flow = useNewTaskFlow();
   const navigation = useNavigation();
@@ -725,6 +743,11 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
     promptInputRef.current?.blur();
+    // Before the route turns into the thread, so its header keeps the folder without a gap.
+    const folder = folderOf(selectedProject);
+    if (folder !== null) {
+      rememberThreadFolder(scopedThreadKey(message.environmentId, message.threadId), folder);
+    }
     navigation.dispatch(
       CommonActions.setParams(
         submittedThreadParams(String(message.environmentId), String(message.threadId)),
@@ -1089,7 +1112,15 @@ export function NewTaskDraftScreen(props: {
       <ThreadScreenBinding
         environmentId={selectedProject.environmentId}
         header={
-          <DraftThreadHeader thread={thread} project={selectedProject} cwd={flow.workspaceCwd} />
+          <DraftThreadHeader
+            thread={thread}
+            project={selectedProject}
+            cwd={flow.workspaceCwd}
+            subtitle={draftThreadHeaderSubtitle(
+              selectedProject.title,
+              sidebarFoldersEnabled ? folderOf(selectedProject) : null,
+            )}
+          />
         }
         draftMode={{
           content: heroViewport,

@@ -83,6 +83,7 @@ import { threadCanArchive } from "../home/threadArchive";
 import { useCanShareWithGuest } from "./useCanShareWithGuest";
 import {
   buildThreadListV2FolderMenuAction,
+  buildThreadListV2ThreadFolderRowActions,
   threadListFolderCollapseKey,
   threadListV2TreeInset,
   threadListV2TreeMetrics,
@@ -497,7 +498,7 @@ function ThreadListV2TreeDisclosure(props: {
 /**
  * A user folder (a `folder:<path>` thread tag) inside a project, on the thread rows' scale:
  * same padding, body text and leading icon column, indented one icon per level. Tapping
- * collapses it; long-pressing offers Rename folder and Ungroup folder.
+ * collapses it; long-pressing offers New thread in folder, Rename folder and Ungroup folder.
  */
 export const ThreadListV2ThreadFolderRow = memo(function ThreadListV2ThreadFolderRow(props: {
   readonly projectKey: string;
@@ -511,19 +512,14 @@ export const ThreadListV2ThreadFolderRow = memo(function ThreadListV2ThreadFolde
   readonly pane?: "screen" | "sidebar";
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const { projectKey, path, onToggleCollapsed, onFolderAction } = props;
   const sidebarPane = props.pane === "sidebar";
   const metrics = useThreadListV2TreeMetrics();
   const { registerView, highlighted } = useThreadFolderDropRow(
     threadFolderDropId(projectKey, path),
   );
-  const actions = useMemo<MenuAction[]>(
-    () => [
-      { id: "rename-folder", title: gt("Rename folder"), image: "pencil" },
-      { id: "ungroup-folder", title: gt("Ungroup folder"), image: "folder" },
-    ],
-    [gt],
-  );
+  const actions = useMemo(() => buildThreadListV2ThreadFolderRowActions(messages), [messages]);
   return (
     <View ref={registerView} collapsable={false} className={cn(highlighted && "bg-primary/15")}>
       <Menu

@@ -1,7 +1,9 @@
 import * as NodeModule from "node:module";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  draftRouteFolder,
   draftRouteIdentity,
+  draftThreadHeaderSubtitle,
   isDraftThreadRoute,
   submittedThreadParams,
 } from "./thread-route-state";
@@ -113,4 +115,32 @@ it("starts a fresh controller for repeated new-task requests in the same project
   expect(draftRouteIdentity({ ...project, requestId: "first" })).not.toBe(
     draftRouteIdentity({ ...project, requestId: "second" }),
   );
+});
+
+describe("draft started from a sidebar folder", () => {
+  it("is a different draft route from the same project's plain draft", () => {
+    const plain = { requestId: "r", environmentId: "env", projectId: "project" };
+    expect(draftRouteIdentity({ ...plain, folder: "Data/Ingest" })).not.toBe(
+      draftRouteIdentity(plain),
+    );
+  });
+
+  it("keeps the folder only while the draft stays in the project it was started in", () => {
+    const route = { folder: "Data/Ingest", environmentId: "env", projectId: "project" };
+    expect(draftRouteFolder(route, { environmentId: "env", id: "project" })).toBe("Data/Ingest");
+    expect(draftRouteFolder(route, { environmentId: "env", id: "other" })).toBeNull();
+    expect(draftRouteFolder(route, { environmentId: "env-2", id: "project" })).toBeNull();
+    expect(draftRouteFolder(route, null)).toBeNull();
+    expect(
+      draftRouteFolder(
+        { environmentId: "env", projectId: "project" },
+        { environmentId: "env", id: "project" },
+      ),
+    ).toBeNull();
+  });
+
+  it("shows the project and folder path in the draft header, and nothing without a folder", () => {
+    expect(draftThreadHeaderSubtitle("Platform", "Data/Ingest")).toBe("Platform · Data / Ingest");
+    expect(draftThreadHeaderSubtitle("Platform", null)).toBe("");
+  });
 });

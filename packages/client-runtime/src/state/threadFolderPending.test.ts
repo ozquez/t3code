@@ -2,12 +2,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   forgetThreadFolder,
+  hasPendingThreadFolders,
   readPendingThreadFolder,
   rememberThreadFolder,
   resolveThreadFolderPath,
   subscribePendingThreadFolders,
   takeCreatedThreadFolderMoves,
-} from "./threadFolderPending";
+} from "./threadFolderPending.ts";
 
 const keyOf = (thread: { key: string }) => thread.key;
 
@@ -62,5 +63,15 @@ describe("resolveThreadFolderPath", () => {
     expect(resolveThreadFolderPath(["folder:Ops"], "Data/Ingest")).toBe("Ops");
     expect(resolveThreadFolderPath(["folder:Ops"], null)).toBe("Ops");
     expect(resolveThreadFolderPath([], null)).toBeNull();
+  });
+});
+
+describe("hasPendingThreadFolders", () => {
+  it("is true while a started thread still waits to land in its folder", () => {
+    expect(hasPendingThreadFolders()).toBe(false);
+    rememberThreadFolder("env:new-5", "Data");
+    expect(hasPendingThreadFolders()).toBe(true);
+    takeCreatedThreadFolderMoves([{ key: "env:new-5", tags: ["folder:Data"] }], keyOf);
+    expect(hasPendingThreadFolders()).toBe(false);
   });
 });

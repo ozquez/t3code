@@ -20,7 +20,13 @@ import {
   threadFolderSegments,
   threadFolderSubtreeSuffixLength,
 } from "@t3tools/client-runtime/state/thread-folders";
-import { useRef } from "react";
+import {
+  forgetThreadFolder,
+  hasPendingThreadFolders,
+  subscribePendingThreadFolders,
+  takeCreatedThreadFolderMoves,
+} from "@t3tools/client-runtime/state/thread-folder-pending";
+import { useEffect, useRef } from "react";
 
 import { withThreadDismissal } from "./thread-dismissal";
 import * as Dialog from "../../components/ui/Dialog";
@@ -255,6 +261,89 @@ function confirmThreadDeletion(
       void executeAction("delete", thread);
     },
   });
+}
+
+type ThreadFolderMove = {
+  readonly thread: EnvironmentThreadShell;
+  readonly folder: string | null;
+};
+
+/**
+ * Moves threads into folders (`folder:<path>` tags; null takes a thread out of its folder).
+ * A thread's tag changes go out together, so it moves between folders in one step. Resolves
+ * to the number of threads that could not be moved, after telling the user about them.
+ */
+function useMoveThreadsToFolder(): (moves: ReadonlyArray<ThreadFolderMove>) => Promise<number> {
+  const setThreadTag = useAtomCommand(threadEnvironment.setTag, { reportFailure: false });
+  return useStableCallback(async (moves: ReadonlyArray<ThreadFolderMove>) => {
+    const outcomes = await Promise.all(
+      moves.map(async ({ thread, folder }) => {
+        const results = await Promise.all(
+          planThreadFolderMove(thread.tags, folder).map((change) =>
+            setThreadTag({
+              environmentId: thread.environmentId,
+              input: { threadId: thread.id, tag: change.tag, tagged: change.tagged },
+            }),
+          ),
+        );
+        return results.every((result) => result._tag === "Success");
+      }),
+    );
+    const failed = outcomes.filter((moved) => !moved).length;
+    if (failed > 0) {
+      Dialog.alert(
+        m(msg("Could not move threads")),
+        m(
+          msg("{count, plural, one {# thread} other {# threads}} could not be moved.", {
+            count: failed,
+          }),
+        ),
+      );
+    } else {
+      selectionHaptic();
+    }
+    return failed;
+  });
+}
+
+const threadShellKey = (thread: EnvironmentThreadShell) =>
+  scopedThreadKey(thread.environmentId, thread.id);
+
+/**
+ * Tags threads started from a folder row with that folder once their server thread exists
+ * (see `rememberThreadFolder`). Mounted by the thread screen and the lists; each pending
+ * move is handed out once, so more than one mount moves a thread once. It watches the shell
+ * list only while a thread waits. A failed move forgets the folder, so the header drops it.
+ */
+export function useLandPendingThreadFolders(): void {
+  const moveThreadsToFolder = useMoveThreadsToFolder();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tags threads started from a folder row once their server thread shows in the shell list
+  useEffect(() => {
+    let stopWatchingShells: (() => void) | null = null;
+    const land = (threads: ReadonlyArray<EnvironmentThreadShell>) => {
+      for (const { thread, folder } of takeCreatedThreadFolderMoves(threads, threadShellKey)) {
+        void moveThreadsToFolder([{ thread, folder }]).then((failed) => {
+          if (failed > 0) forgetThreadFolder(threadShellKey(thread));
+        });
+      }
+    };
+    const sync = () => {
+      if (!hasPendingThreadFolders()) {
+        stopWatchingShells?.();
+        stopWatchingShells = null;
+        return;
+      }
+      if (stopWatchingShells !== null) return;
+      stopWatchingShells = appAtomRegistry.subscribe(steadyNavigationThreadShellsAtom, land);
+      land(appAtomRegistry.get(steadyNavigationThreadShellsAtom));
+    };
+    sync();
+    const stopWatchingPending = subscribePendingThreadFolders(sync);
+    return () => {
+      stopWatchingPending();
+      stopWatchingShells?.();
+    };
+  }, [moveThreadsToFolder]);
 }
 
 export function useThreadListActions(): {
@@ -717,41 +806,7 @@ export function useThreadListActions(): {
     });
   };
 
-  const setThreadTag = useAtomCommand(threadEnvironment.setTag, { reportFailure: false });
-  // A thread's tag changes go out together, so it moves between folders in one step.
-  const moveThreadsToFolder = async (
-    moves: ReadonlyArray<{
-      readonly thread: EnvironmentThreadShell;
-      readonly folder: string | null;
-    }>,
-  ) => {
-    const outcomes = await Promise.all(
-      moves.map(async ({ thread, folder }) => {
-        const results = await Promise.all(
-          planThreadFolderMove(thread.tags, folder).map((change) =>
-            setThreadTag({
-              environmentId: thread.environmentId,
-              input: { threadId: thread.id, tag: change.tag, tagged: change.tagged },
-            }),
-          ),
-        );
-        return results.every((result) => result._tag === "Success");
-      }),
-    );
-    const failed = outcomes.filter((moved) => !moved).length;
-    if (failed > 0) {
-      Dialog.alert(
-        m(msg("Could not move threads")),
-        m(
-          msg("{count, plural, one {# thread} other {# threads}} could not be moved.", {
-            count: failed,
-          }),
-        ),
-      );
-    } else {
-      selectionHaptic();
-    }
-  };
+  const moveThreadsToFolder = useMoveThreadsToFolder();
   const askFolderName = (request: {
     readonly title: string;
     readonly initialValue?: string;
