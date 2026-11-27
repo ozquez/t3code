@@ -131,6 +131,8 @@ export interface ThreadLaunchInput {
   readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
+  /** The local thread whose agent launched this one. */
+  readonly launchedFromThreadId?: ThreadId;
 }
 
 type PreparationInput = Pick<
@@ -1585,6 +1587,9 @@ const make = Effect.gen(function* () {
                   ? {}
                   : { delegatedFrom: input.delegatedFrom }),
                 ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
+                ...(input.launchedFromThreadId === undefined
+                  ? {}
+                  : { launchedFromThreadId: input.launchedFromThreadId }),
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
                 ...(initialMessage === undefined

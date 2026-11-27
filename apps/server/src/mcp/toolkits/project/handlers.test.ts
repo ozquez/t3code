@@ -66,6 +66,8 @@ const clientLaunchHarness = (input: {
   readonly hostedAppUrl?: string;
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
+  /** A thread's agent calls instead of a client. */
+  readonly callerThreadId?: ThreadId;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -109,19 +111,45 @@ const clientLaunchHarness = (input: {
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId: EnvironmentId.make("environment"),
       requestNamespace: "client:session-1",
-      thread: undefined,
-      client: {
-        sessionId: "session-1",
-        label: "Claude Code",
-        access: input.runtimeModeCeiling,
-        hostedAppUrl: input.hostedAppUrl,
-      },
+      thread:
+        input.callerThreadId === undefined
+          ? undefined
+          : {
+              threadId: input.callerThreadId,
+              providerSessionId: "provider-session-1",
+              providerInstanceId: modelSelection.instanceId,
+            },
+      client:
+        input.callerThreadId === undefined
+          ? {
+              sessionId: "session-1",
+              label: "Claude Code",
+              access: input.runtimeModeCeiling,
+              hostedAppUrl: input.hostedAppUrl,
+            }
+          : undefined,
       issuedAt: 0,
       capabilities: new Set(["orchestration" as const]),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
       // A thread exists once a launch started it.
       getThreadShell: (threadId) => {
+        if (threadId === input.callerThreadId) {
+          return Effect.succeed({
+            id: threadId,
+            projectId,
+            modelSelection,
+            runtimeMode: input.runtimeModeCeiling,
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            deletedAt: null,
+            archivedAt: null,
+            // A live caller: its provider runs a turn in it right now.
+            providerInstanceId: modelSelection.instanceId,
+            activeRunId: "run:caller",
+          } as unknown as OrchestrationV2ThreadShell);
+        }
         const launch = input.launched.find((candidate) => candidate.threadId === threadId);
         return Effect.succeed(
           launch === undefined
@@ -324,6 +352,40 @@ it.effect(
         message: "Example Corp limits threads to Supervised.",
       });
     }),
+);
+
+it.effect("a launch from a thread records the thread it was launched from", () =>
+  Effect.gen(function* () {
+    const launchFrom = Effect.fn("test.launchFrom")(function* (callerThreadId?: ThreadId) {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, dependencies } = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        ...(callerThreadId === undefined ? {} : { callerThreadId }),
+      });
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+      const result = yield* toolkit
+        .handle("t3_thread_launch", { title: "Saludo", message: "Hola", projectId })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      expect(result.at(-1)?.result).toMatchObject({ projectId });
+      return launched;
+    });
+
+    const fromThread = yield* launchFrom(ThreadId.make("thread:caller"));
+    expect(fromThread).toHaveLength(1);
+    expect(fromThread[0]?.launchedFromThreadId).toBe("thread:caller");
+    expect(fromThread[0]?.initialMessage?.senderThreadId).toBe("thread:caller");
+
+    const fromClient = yield* launchFrom();
+    expect(fromClient).toHaveLength(1);
+    expect(fromClient[0]?.launchedFromThreadId).toBeUndefined();
+  }),
 );
 
 it.effect("a launch steps an inherited mode down to the provider's, and refuses one it lacks", () =>
