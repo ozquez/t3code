@@ -299,6 +299,7 @@ import {
   threadFolderRowId,
 } from "./sidebar/SidebarThreadFolderHeader";
 import { requestThreadFolderName } from "./ThreadFolderNameDialog";
+import { runThreadFolderMenuAction, threadFolderMenuState } from "./sidebar/threadFolderMenu";
 import { planThreadFolderReorder } from "./sidebar/threadFolderOrder";
 import { rememberThreadFolder, takeCreatedThreadFolderMoves } from "./sidebar/threadFolderPending";
 import {
@@ -312,8 +313,6 @@ import {
   isWithinThreadFolder,
   joinThreadFolderPath,
   planThreadFolderRebase,
-  threadFolderName,
-  threadFolderNames,
   threadFolderParent,
   threadFolderSubtreeSuffixLength,
   type ThreadFolderNode,
@@ -3113,18 +3112,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               // User folders live inside project folders, with Sidebar folders on.
               ...(sidebarFoldersEnabled && projectFolders !== null && threadProjectGroup
                 ? {
-                    folders: {
-                      names: threadFolderNames(
-                        [...threadByKeyRef.current.values()].filter((candidate) =>
-                          threadProjectGroup.memberProjectRefs.some(
-                            (projectRef) =>
-                              projectRef.environmentId === candidate.environmentId &&
-                              projectRef.projectId === candidate.projectId,
-                          ),
+                    folders: threadFolderMenuState(
+                      thread,
+                      [...threadByKeyRef.current.values()].filter((candidate) =>
+                        threadProjectGroup.memberProjectRefs.some(
+                          (projectRef) =>
+                            projectRef.environmentId === candidate.environmentId &&
+                            projectRef.projectId === candidate.projectId,
                         ),
                       ),
-                      current: threadFolderName(thread.tags),
-                    },
+                    ),
                   }
                 : {}),
               supports: {
@@ -3146,26 +3143,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value))
         )
           return;
-        if (clicked.value === "folder-new") {
-          const name = await requestThreadFolderName({ mode: "create" });
-          if (name !== null) await moveToFolderWithToast([thread], name);
-          return;
-        }
-        if (clicked.value === "folder-new-sub") {
-          const parent = threadFolderName(thread.tags);
-          if (parent === null) return;
-          const name = await requestThreadFolderName({ mode: "create", parent });
-          if (name !== null) {
-            await moveToFolderWithToast([thread], joinThreadFolderPath(parent, name));
-          }
-          return;
-        }
-        if (clicked.value === "folder-remove") {
-          await moveToFolderWithToast([thread], null);
-          return;
-        }
-        if (clicked.value.startsWith("folder-move:")) {
-          await moveToFolderWithToast([thread], clicked.value.slice("folder-move:".length));
+        if (
+          await runThreadFolderMenuAction(clicked.value, thread, {
+            requestName: requestThreadFolderName,
+            move: moveToFolderWithToast,
+          })
+        ) {
           return;
         }
         if (clicked.value?.startsWith("snooze:")) {

@@ -38,6 +38,7 @@ import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
   readThreadShell,
+  readThreadShells,
   useProjects,
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -54,6 +55,11 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import { requestThreadFolderName } from "../components/ThreadFolderNameDialog";
+import {
+  runThreadFolderMenuAction,
+  threadFolderMenuState,
+} from "../components/sidebar/threadFolderMenu";
 
 function failureToast(title: string, error: unknown) {
   toastManager.add(
@@ -95,7 +101,9 @@ export function useThreadActionMenu(input: {
     deleteThread,
     markThreadUnread,
     turnThreadIntoProject,
+    moveThreadsToFolder,
   } = useThreadActions();
+  const sidebarFoldersEnabled = useClientSettings((s) => s.sidebarFoldersEnabled);
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -133,6 +141,27 @@ export function useThreadActionMenu(input: {
       titleRegeneration: configLoaded,
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
+    // Sidebar folders hold the threads of one logical project, as the sidebar groups them.
+    const logicalProjectKeyOf = (candidate: { environmentId: string; projectId: string }) => {
+      const project = projects.find(
+        (entry) =>
+          entry.environmentId === candidate.environmentId && entry.id === candidate.projectId,
+      );
+      return project
+        ? (logicalProjectKeyByPhysicalKey.get(derivePhysicalProjectKey(project)) ??
+            deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings))
+        : `${candidate.environmentId}:${candidate.projectId}`;
+    };
+    const threadProjectKey = sidebarFoldersEnabled ? logicalProjectKeyOf(thread) : null;
+    const folders =
+      threadProjectKey === null
+        ? undefined
+        : threadFolderMenuState(
+            thread,
+            readThreadShells().filter(
+              (candidate) => logicalProjectKeyOf(candidate) === threadProjectKey,
+            ),
+          );
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
@@ -153,6 +182,7 @@ export function useThreadActionMenu(input: {
       snoozePresets,
       canShareWithGuest,
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+      ...(folders ? { folders } : {}),
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -195,6 +225,22 @@ export function useThreadActionMenu(input: {
           failureToast(title, squashAtomCommandFailure(result));
         }
       };
+      if (
+        await runThreadFolderMenuAction(action, thread, {
+          requestName: requestThreadFolderName,
+          move: async (threads, folder) => {
+            const failed = await moveThreadsToFolder(threads, folder);
+            if (failed > 0) {
+              failureToast(
+                m(msg("Failed to move threads")),
+                new Error(m(msg("{count} threads could not be moved.", { count: failed }))),
+              );
+            }
+          },
+        })
+      ) {
+        return;
+      }
       switch (action) {
         case "find":
           onFind?.(threadRef);

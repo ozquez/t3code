@@ -21,6 +21,8 @@ const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   effects: [] as string[],
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
+  sidebarFoldersEnabled: false,
+  folderMoves: [] as Array<[string[], string | null]>,
   completed: deferred<void>(),
   show: vi.fn<
     (
@@ -36,6 +38,7 @@ function recordEffect(action: string) {
 }
 
 vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../components/ThreadFolderNameDialog", () => ({ requestThreadFolderName: vi.fn() }));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
@@ -60,8 +63,17 @@ vi.mock("../state/entities", () => ({
     worktreePath: null,
     runtime: null,
     latestRun: state.latestRun,
+    tags: ["folder:Data"],
   }),
-  useProjects: () => [{ id: "project", environmentId: "secondary" }],
+  readThreadShells: () => [
+    { id: "thread", environmentId: "secondary", projectId: "project", tags: ["folder:Data"] },
+    { id: "other", environmentId: "secondary", projectId: "project", tags: ["folder:Ops/Deploy"] },
+    { id: "elsewhere", environmentId: "secondary", projectId: "p2", tags: ["folder:Hidden"] },
+  ],
+  useProjects: () => [
+    { id: "project", environmentId: "secondary" },
+    { id: "p2", environmentId: "secondary" },
+  ],
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
@@ -83,8 +95,8 @@ vi.mock("../localApi", () => ({
   }),
 }));
 vi.mock("@t3tools/client-runtime/state/project-grouping", () => ({
-  deriveLogicalProjectKeyFromSettings: () => "project",
-  derivePhysicalProjectKey: () => "project",
+  deriveLogicalProjectKeyFromSettings: (project: { id: string }) => project.id,
+  derivePhysicalProjectKey: (project: { id: string }) => project.id,
   selectProjectGroupingSettings: () => ({}),
 }));
 vi.mock("../sidebarProjectGrouping", () => ({
@@ -118,12 +130,18 @@ vi.mock("./useSettings", () => ({
       confirmThreadDelete: true,
       confirmThreadArchive: true,
       timestampFormat: "12-hour",
+      sidebarFoldersEnabled: state.sidebarFoldersEnabled,
     }),
 }));
 vi.mock("./useThreadActions", () => ({
   canTurnThreadIntoProject: () => false,
-  useThreadActions: () =>
-    Object.fromEntries(
+  useThreadActions: () => ({
+    moveThreadsToFolder: async (threads: ReadonlyArray<{ id: string }>, folder: string | null) => {
+      state.folderMoves.push([threads.map((thread) => thread.id), folder]);
+      recordEffect("move-to-folder");
+      return 0;
+    },
+    ...Object.fromEntries(
       [
         "markThreadUnread",
         "settleThread",
@@ -142,6 +160,7 @@ vi.mock("./useThreadActions", () => ({
         },
       ]),
     ),
+  }),
 }));
 
 import { useThreadActionMenu } from "./useThreadActionMenu";
@@ -164,6 +183,8 @@ beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
   state.latestRun = null;
+  state.sidebarFoldersEnabled = false;
+  state.folderMoves = [];
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
 });
@@ -209,5 +230,32 @@ describe("thread menu mark unread", () => {
     createMenu().openMenu(position);
     const items = state.show.mock.calls[0]![0];
     expect(items.some((item) => item.id === "mark-unread")).toBe(offered);
+  });
+});
+
+describe("thread menu folders", () => {
+  it("offers Move to folder only with Sidebar folders on, listing the project's folders", () => {
+    createMenu().openMenu(position);
+    expect(state.show.mock.calls[0]![0].some((item) => item.id === "move-to-folder")).toBe(false);
+    state.sidebarFoldersEnabled = true;
+    createMenu().openMenu(position);
+    const folderMenu = state.show.mock.calls[1]![0].find((item) => item.id === "move-to-folder");
+    expect(folderMenu?.children?.map((child) => [child.id, child.checked ?? false])).toEqual([
+      ["folder-move:Data", true],
+      ["folder-move:Ops", false],
+      ["folder-move:Ops/Deploy", false],
+      ["folder-new", false],
+      ["folder-new-sub", false],
+      ["folder-remove", false],
+    ]);
+  });
+
+  it("moves the thread into the folder picked from the header menu", async () => {
+    state.granted.add("secondary");
+    state.sidebarFoldersEnabled = true;
+    state.show.mockResolvedValue("folder-move:Ops/Deploy");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.folderMoves).toEqual([[["thread"], "Ops/Deploy"]]);
   });
 });
