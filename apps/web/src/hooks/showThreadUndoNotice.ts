@@ -16,7 +16,14 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 
 type UndoOptions = {
-  action: "Settled" | "Snoozed" | "Unpinned" | "Archived" | "Discarded";
+  action: "Settled" | "Snoozed" | "Unpinned" | "Archived" | "Discarded" | "Moved" | "Reordered";
+  /** Threads one change touched, such as a folder move of several threads; 1 when omitted. */
+  threadCount?: number;
+  /**
+   * For "Moved": the folder label the threads went to, null for out of folders, omitted when
+   * they went to several folders (a folder rename or ungroup).
+   */
+  folderLabel?: string | null;
   undo: () => Promise<AtomCommandResult<unknown, unknown>>;
   failureTitle: string;
   claim: ReturnType<typeof ThreadUndo.begin>;
@@ -26,6 +33,7 @@ type UndoOptions = {
 type UndoNotice = {
   action: UndoOptions["action"];
   count: number;
+  folderLabel?: string | null | undefined;
   undo: () => Promise<void>;
 };
 
@@ -37,7 +45,16 @@ const SUMMARY = {
   Unpinned: msg("Unpinned {count, plural, one {{count} thread} other {{count} threads}}"),
   Archived: msg("Archived {count, plural, one {{count} thread} other {{count} threads}}"),
   Discarded: msg("Discarded {count, plural, one {{count} draft} other {{count} drafts}}"),
+  Moved: msg("Moved {count, plural, one {{count} thread} other {{count} threads}}"),
+  Reordered: msg("Reordered {count, plural, one {{count} thread} other {{count} threads}}"),
 } satisfies Record<UndoOptions["action"], string>;
+
+const MOVED_TO_FOLDER = msg(
+  "Moved {count, plural, one {{count} thread} other {{count} threads}} to {folder}",
+);
+const MOVED_OUT_OF_FOLDERS = msg(
+  "Moved {count, plural, one {{count} thread} other {{count} threads}} out of folders",
+);
 
 const UNDONE = {
   Settled: msg("Undid settle of {count, plural, one {{count} thread} other {{count} threads}}"),
@@ -45,9 +62,18 @@ const UNDONE = {
   Unpinned: msg("Undid unpin of {count, plural, one {{count} thread} other {{count} threads}}"),
   Archived: msg("Undid archive of {count, plural, one {{count} thread} other {{count} threads}}"),
   Discarded: msg("Undid discard of {count, plural, one {{count} draft} other {{count} drafts}}"),
+  Moved: msg("Undid move of {count, plural, one {{count} thread} other {{count} threads}}"),
+  Reordered: msg("Undid reorder of {count, plural, one {{count} thread} other {{count} threads}}"),
 } satisfies Record<UndoOptions["action"], string>;
 
-function threadUndoNoticeSummary(notice: Pick<UndoNotice, "action" | "count">): string {
+function threadUndoNoticeSummary(
+  notice: Pick<UndoNotice, "action" | "count" | "folderLabel">,
+): string {
+  if (notice.action === "Moved" && notice.folderLabel !== undefined) {
+    return notice.folderLabel === null
+      ? m(MOVED_OUT_OF_FOLDERS, { count: notice.count })
+      : m(MOVED_TO_FOLDER, { count: notice.count, folder: notice.folderLabel });
+  }
   return m(SUMMARY[notice.action], { count: notice.count });
 }
 
@@ -97,12 +123,16 @@ function refreshNotice() {
   const group: UndoOptions[] = [];
   for (let index = liveUndos.length - 1; index >= 0; index--) {
     const entry = liveUndos[index]!;
-    if (entry.action !== latest.action) break;
+    // Moves to different folders would read as one move to the latest folder.
+    if (entry.action !== latest.action || entry.folderLabel !== latest.folderLabel) break;
     group.push(entry);
   }
+  const threadCount = (entries: readonly UndoOptions[]) =>
+    entries.reduce((sum, entry) => sum + (entry.threadCount ?? 1), 0);
   setNotice({
     action: latest.action,
-    count: group.length,
+    count: threadCount(group),
+    ...(latest.folderLabel === undefined ? {} : { folderLabel: latest.folderLabel }),
     undo: async () => {
       const current = group.filter((entry) => liveUndos.includes(entry) && entry.claim.isCurrent());
       liveUndos = liveUndos.filter((entry) => !group.includes(entry));
@@ -111,7 +141,7 @@ function refreshNotice() {
       refreshNotice();
       let undone = 0;
       await Promise.all(
-        current.map(async ({ undo, failureTitle }) => {
+        current.map(async ({ undo, failureTitle, threadCount: entryThreads }) => {
           const reportFailure = (error: unknown) => {
             toastManager.add(
               stackedThreadToast({
@@ -123,7 +153,7 @@ function refreshNotice() {
           };
           try {
             const result = await undo();
-            if (result._tag === "Success") undone++;
+            if (result._tag === "Success") undone += entryThreads ?? 1;
             else if (!isAtomCommandInterrupted(result)) {
               reportFailure(squashAtomCommandFailure(result));
             }

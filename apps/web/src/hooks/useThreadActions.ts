@@ -64,7 +64,15 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
-import { planThreadFolderMove } from "@t3tools/client-runtime/state/thread-folders";
+import {
+  planThreadFolderMove,
+  threadFolderLabel,
+} from "@t3tools/client-runtime/state/thread-folders";
+import {
+  combineThreadUndoClaims,
+  planThreadFolderOrderRestore,
+  planThreadFolderRestore,
+} from "../components/sidebar/threadFolderUndo";
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
   "ThreadArchiveBlockedError",
@@ -261,7 +269,20 @@ export function useAcknowledgeThreadWoke() {
 }
 
 // These Undos restore a thread's place in the list, which archiving or deleting it ends.
-const LIST_PLACEMENT_UNDO_KINDS = ["settle", "snooze", "pin"];
+const LIST_PLACEMENT_UNDO_KINDS = ["settle", "snooze", "pin", "folder", "folder-order"];
+
+// Sidebar folder changes are undone per thread; a newer folder change of a thread expires them.
+const FOLDER_UNDO_KIND = "folder";
+const FOLDER_ORDER_UNDO_KIND = "folder-order";
+
+type FolderThread = {
+  readonly environmentId: ScopedThreadRef["environmentId"];
+  readonly id: ScopedThreadRef["threadId"];
+  readonly tags?: ReadonlyArray<string> | null | undefined;
+};
+
+const folderThreadRef = (thread: FolderThread) => scopeThreadRef(thread.environmentId, thread.id);
+const folderThreadKey = (thread: FolderThread) => scopedThreadKey(folderThreadRef(thread));
 
 function expireThreadUndos(target: ScopedThreadRef, kinds: readonly string[]) {
   for (const kind of kinds) ThreadUndo.invalidate(kind, scopedThreadKey(target));
@@ -813,34 +834,81 @@ export function useThreadActions() {
     });
   };
 
+  // Sent together, so every optimistic tag change shows in one step and the row moves once.
+  const writeThreadFolder = async (thread: FolderThread, folder: string | null) => {
+    const results = await Promise.all(
+      planThreadFolderMove(thread.tags, folder).map((change) =>
+        setThreadTagMutation({
+          environmentId: thread.environmentId,
+          input: { threadId: thread.id, tag: change.tag, tagged: change.tagged },
+        }),
+      ),
+    );
+    return results.find((result) => result._tag !== "Success") ?? null;
+  };
+
   /**
-   * Puts each thread in `folder` (a sidebar folder stored as a `folder:<name>` tag),
-   * or takes it out of every folder when `folder` is null. Renaming and ungrouping a
-   * folder are moves of all its threads. Returns how many threads failed to move.
+   * Puts each thread in `folder` (a sidebar folder stored as a `folder:<path>` tag), in the
+   * folder `folder(thread)` names, or out of every folder for null. Renaming and ungrouping a
+   * folder are moves of all its threads. A move shows the Undo notice, which puts every moved
+   * thread back in the folder it had. Returns how many threads failed to move.
    */
   const moveThreadsToFolder = async (
-    threads: ReadonlyArray<{
-      readonly environmentId: ScopedThreadRef["environmentId"];
-      readonly id: ScopedThreadRef["threadId"];
-      readonly tags?: ReadonlyArray<string> | null | undefined;
-    }>,
-    folder: string | null,
+    threads: ReadonlyArray<FolderThread>,
+    folder: string | null | ((thread: FolderThread) => string | null),
   ) => {
-    // Sent together, so every optimistic tag change shows in one step and the rows move once.
-    const outcomes = await Promise.all(
-      threads.map(async (thread) => {
+    const moves = threads
+      .map((thread) => ({ thread, folder: typeof folder === "function" ? folder(thread) : folder }))
+      .filter((move) => planThreadFolderMove(move.thread.tags, move.folder).length > 0);
+    if (moves.length === 0) return 0;
+    // The live shell holds the tags the Undo restores; the caller's copy may be a render old.
+    const before = moves.map(({ thread }) => ({
+      thread,
+      before: readThreadShell(folderThreadRef(thread))?.tags ?? thread.tags,
+    }));
+    const claim = combineThreadUndoClaims(
+      moves.map(({ thread }) => ThreadUndo.begin(FOLDER_UNDO_KIND, folderThreadKey(thread))),
+    );
+    const failures = await Promise.all(
+      moves.map(({ thread, folder: target }) => writeThreadFolder(thread, target)),
+    );
+    const movedKeys = new Set(
+      moves.flatMap(({ thread }, index) =>
+        failures[index] === null ? [folderThreadKey(thread)] : [],
+      ),
+    );
+    const failed = moves.length - movedKeys.size;
+    if (movedKeys.size === 0 || !claim.isCurrent()) {
+      claim.finish();
+      return failed;
+    }
+    showThreadUndoNotice({
+      action: "Moved",
+      threadCount: movedKeys.size,
+      ...(typeof folder === "function"
+        ? {}
+        : { folderLabel: folder === null ? null : threadFolderLabel(folder) }),
+      claim,
+      failureTitle: m(msg("Failed to undo the folder change")),
+      // Writes the tags back directly, so undoing shows no notice of its own.
+      undo: async () => {
+        const restore = planThreadFolderRestore(
+          before.filter(({ thread }) => movedKeys.has(folderThreadKey(thread))),
+        );
         const results = await Promise.all(
-          planThreadFolderMove(thread.tags, folder).map((change) =>
-            setThreadTagMutation({
-              environmentId: thread.environmentId,
-              input: { threadId: thread.id, tag: change.tag, tagged: change.tagged },
-            }),
+          restore.flatMap(({ folder: previous, threads: members }) =>
+            members.map((thread) =>
+              writeThreadFolder(
+                { ...thread, tags: readThreadShell(folderThreadRef(thread))?.tags ?? [] },
+                previous,
+              ),
+            ),
           ),
         );
-        return results.every((result) => result._tag === "Success");
-      }),
-    );
-    return outcomes.filter((moved) => !moved).length;
+        return results.find((result) => result !== null) ?? AsyncResult.success(undefined);
+      },
+    });
+    return failed;
   };
 
   const pinThread = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
@@ -972,6 +1040,65 @@ export function useThreadActions() {
       environmentId: target.environmentId,
       input: { threadId: target.threadId, orderKey },
     });
+  };
+
+  /**
+   * Writes the active order keys of a manual reorder inside a sidebar folder, all at once so
+   * the order flips in one step, and shows the Undo notice. `previousOrder` is the folder's
+   * shown order before the drop; Undo brings it back (see `planThreadFolderOrderRestore`).
+   */
+  const reorderThreadsInFolder = async (input: {
+    readonly previousOrder: ReadonlyArray<FolderThread>;
+    readonly writes: ReadonlyArray<{ readonly thread: FolderThread; readonly orderKey: string }>;
+  }) => {
+    const threadByKey = new Map(
+      [...input.previousOrder, ...input.writes.map(({ thread }) => thread)].map((thread) => [
+        folderThreadKey(thread),
+        thread,
+      ]),
+    );
+    const previousKeys = new Map(
+      [...threadByKey].map(([key, thread]) => [
+        key,
+        readThreadShell(folderThreadRef(thread))?.activeOrderKey ?? null,
+      ]),
+    );
+    const claim = combineThreadUndoClaims(
+      input.writes.map(({ thread }) =>
+        ThreadUndo.begin(FOLDER_ORDER_UNDO_KIND, folderThreadKey(thread)),
+      ),
+    );
+    const results = await Promise.all(
+      input.writes.map(({ thread, orderKey }) =>
+        reorderActiveThread(folderThreadRef(thread), orderKey),
+      ),
+    );
+    if (results.some((result) => result._tag !== "Success") || !claim.isCurrent()) {
+      claim.finish();
+      return results;
+    }
+    showThreadUndoNotice({
+      action: "Reordered",
+      claim,
+      failureTitle: m(msg("Failed to undo the reorder")),
+      undo: async () => {
+        const restore = planThreadFolderOrderRestore({
+          previousOrder: input.previousOrder.map(folderThreadKey),
+          previousKeys,
+          writtenIds: input.writes.map(({ thread }) => folderThreadKey(thread)),
+        });
+        const restored = await Promise.all(
+          restore.flatMap(({ id, orderKey }) => {
+            const thread = threadByKey.get(id);
+            return thread ? [reorderActiveThread(folderThreadRef(thread), orderKey)] : [];
+          }),
+        );
+        return (
+          restored.find((result) => result._tag !== "Success") ?? AsyncResult.success(undefined)
+        );
+      },
+    });
+    return results;
   };
 
   const unsnoozeThread = async (target: ScopedThreadRef) => {
@@ -1110,6 +1237,7 @@ export function useThreadActions() {
     unpinThread,
     confirmAndUnpinThread,
     moveThreadsToFolder,
+    reorderThreadsInFolder,
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,

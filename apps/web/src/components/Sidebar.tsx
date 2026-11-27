@@ -1049,6 +1049,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     unpinThread,
     confirmAndUnpinThread,
     moveThreadsToFolder,
+    reorderThreadsInFolder,
     setThreadAutoSettle,
     turnThreadIntoProject,
     reorderPinnedThread,
@@ -2882,7 +2883,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const moveToFolderWithToast = async (
     threads: ReadonlyArray<EnvironmentThreadShell>,
-    folder: string | null,
+    folder: Parameters<typeof moveThreadsToFolder>[1],
   ) => {
     const failed = await moveThreadsToFolder(threads, folder);
     if (failed > 0) {
@@ -2934,12 +2935,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return member ? [{ member, orderKey }] : [];
     });
     if (!checkThreadOperations(writes.map(({ member }) => member))) return;
-    // Sent together, so the optimistic order flips in one step.
-    const results = await Promise.all(
-      writes.map(({ member, orderKey }) =>
-        reorderActiveThread(scopeThreadRef(member.environmentId, member.id), orderKey),
-      ),
-    );
+    // Sent together with an Undo that brings back the folder's previous order.
+    const results = await reorderThreadsInFolder({
+      previousOrder: members,
+      writes: writes.map(({ member, orderKey }) => ({ thread: member, orderKey })),
+    });
     const failure = results.find((result) => result._tag !== "Success");
     if (failure !== undefined && !isAtomCommandInterrupted(failure)) {
       toastManager.add(
@@ -2995,7 +2995,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           );
           return;
         }
-        for (const move of moves) await moveToFolderWithToast(move.threads, move.folder);
+        // One move of every thread, so one Undo puts the whole folder back.
+        const targetByThread = new Map(
+          moves.flatMap(({ folder, threads }) =>
+            threads.map((thread) => [thread, folder] as const),
+          ),
+        );
+        await moveToFolderWithToast(
+          moves.flatMap(({ threads }) => threads),
+          (thread) => targetByThread.get(thread as EnvironmentThreadShell) ?? null,
+        );
       };
       void (async () => {
         const clicked = await settlePromise(() =>

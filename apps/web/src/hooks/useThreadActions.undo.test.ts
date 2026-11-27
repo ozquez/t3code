@@ -19,6 +19,7 @@ const commands = vi.hoisted(() => ({
   snooze: vi.fn(),
   unsnooze: vi.fn(),
   reorderActive: vi.fn(),
+  setTag: vi.fn(),
 }));
 const router = vi.hoisted(() => {
   const listeners = new Set<(event: { action: { type: string } }) => void>();
@@ -65,6 +66,7 @@ const threadShell = vi.hoisted(() => ({
   activeOrderKey: null as string | null,
   unsettledAt: null as string | null,
   snoozedUntil: null as string | null,
+  tags: [] as string[],
   projectId: "project",
   environmentId: "undo-env",
   session: null,
@@ -99,6 +101,8 @@ vi.mock("../state/use-atom-command", () => ({
         return commands.unsnooze;
       case threadEnvironment.reorderActive:
         return commands.reorderActive;
+      case threadEnvironment.setTag:
+        return commands.setTag;
       default:
         return vi.fn();
     }
@@ -127,6 +131,7 @@ beforeEach(() => {
   threadShell.activeOrderKey = null;
   threadShell.unsettledAt = null;
   threadShell.snoozedUntil = null;
+  threadShell.tags = [];
   shellLoaded.current = true;
 });
 afterEach(() => {
@@ -474,4 +479,74 @@ describe("archive and delete Undo expiry", () => {
       expect(commands.unarchive).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("folder Undo", () => {
+  const folderThread = () => ({
+    environmentId: target.environmentId,
+    id: target.threadId,
+    tags: [...threadShell.tags],
+  });
+  const tagWrites = () =>
+    commands.setTag.mock.calls.map(([call]) => [call.input.tag, call.input.tagged]);
+
+  it("moves a thread back to its previous folder from the Moved notice", async () => {
+    threadShell.tags = ["folder:Data"];
+    const actions = useThreadActions();
+    expect(await actions.moveThreadsToFolder([folderThread()], "Data/Ingest")).toBe(0);
+    expect(useThreadUndoNotice.getState().notice).toMatchObject({
+      action: "Moved",
+      count: 1,
+      folderLabel: "Data / Ingest",
+    });
+    threadShell.tags = ["folder:Data/Ingest"];
+    commands.setTag.mockClear();
+    await currentUndo()();
+    expect(tagWrites()).toEqual([
+      ["folder:Data/Ingest", false],
+      ["folder:Data", true],
+    ]);
+    // Undoing is not undoable itself.
+    expect(useThreadUndoNotice.getState().notice).toBeNull();
+  });
+
+  it("keeps only the latest folder change of a thread undoable", async () => {
+    const actions = useThreadActions();
+    await actions.moveThreadsToFolder([folderThread()], "Data");
+    threadShell.tags = ["folder:Data"];
+    await actions.moveThreadsToFolder([folderThread()], null);
+    threadShell.tags = [];
+    expect(useThreadUndoNotice.getState().notice).toMatchObject({
+      action: "Moved",
+      count: 1,
+      folderLabel: null,
+    });
+    commands.setTag.mockClear();
+    await currentUndo()();
+    expect(tagWrites()).toEqual([["folder:Data", true]]);
+    expect(useThreadUndoNotice.getState().notice).toBeNull();
+  });
+
+  it("shows no notice when the move fails", async () => {
+    commands.setTag.mockResolvedValue({ _tag: "Failure", cause: Cause.fail(new Error("no")) });
+    expect(await useThreadActions().moveThreadsToFolder([folderThread()], "Data")).toBe(1);
+    expect(useThreadUndoNotice.getState().notice).toBeNull();
+  });
+
+  it("writes back the order key a folder reorder replaced", async () => {
+    threadShell.activeOrderKey = "f";
+    const thread = { environmentId: target.environmentId, id: target.threadId };
+    const results = await useThreadActions().reorderThreadsInFolder({
+      previousOrder: [thread],
+      writes: [{ thread, orderKey: "m" }],
+    });
+    expect(results.every((result) => result._tag === "Success")).toBe(true);
+    expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Reordered", count: 1 });
+    commands.reorderActive.mockClear();
+    await currentUndo()();
+    expect(commands.reorderActive).toHaveBeenCalledExactlyOnceWith({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, orderKey: "f" },
+    });
+  });
 });
