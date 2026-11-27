@@ -20,6 +20,10 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
+  | "move-to-folder"
+  | `folder-move:${string}`
+  | "folder-new"
+  | "folder-remove"
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -127,6 +131,11 @@ export interface ThreadActionMenuState {
   readonly canShareWithGuest?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** Sidebar folders of the thread's project; absent where the sidebar shows no folders. */
+  readonly folders?: {
+    readonly names: ReadonlyArray<string>;
+    readonly current: string | null;
+  };
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -222,6 +231,30 @@ export function buildThreadActionMenuItems(
                   },
                 ],
               },
+        ]
+      : []),
+    ...(state.folders
+      ? [
+          {
+            id: "move-to-folder" as const,
+            label: resolve(msg("Move to folder")),
+            icon: "folder",
+            children: [
+              ...state.folders.names.map((name) => ({
+                id: `folder-move:${name}` as const,
+                label: name,
+                checked: name === state.folders?.current,
+              })),
+              {
+                id: "folder-new" as const,
+                label: resolve(msg("New folder…")),
+                separatorBefore: state.folders.names.length > 0,
+              },
+              ...(state.folders.current !== null
+                ? [{ id: "folder-remove" as const, label: resolve(msg("Remove from folder")) }]
+                : []),
+            ],
+          },
         ]
       : []),
     {

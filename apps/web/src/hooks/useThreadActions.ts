@@ -64,6 +64,7 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
+import { planThreadFolderMove } from "@t3tools/client-runtime/state/thread-folders";
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
   "ThreadArchiveBlockedError",
@@ -324,6 +325,9 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const unpinThreadMutation = useOrchestrationCommand(threadEnvironment.unpin, {
+    reportFailure: false,
+  });
+  const setThreadTagMutation = useOrchestrationCommand(threadEnvironment.setTag, {
     reportFailure: false,
   });
   const setThreadAutoSettleMutation = useOrchestrationCommand(threadEnvironment.setAutoSettle, {
@@ -809,6 +813,35 @@ export function useThreadActions() {
     });
   };
 
+  /**
+   * Puts each thread in `folder` (a sidebar folder stored as a `folder:<name>` tag),
+   * or takes it out of every folder when `folder` is null. Renaming and ungrouping a
+   * folder are moves of all its threads. Returns how many threads failed to move.
+   */
+  const moveThreadsToFolder = async (
+    threads: ReadonlyArray<{
+      readonly environmentId: ScopedThreadRef["environmentId"];
+      readonly id: ScopedThreadRef["threadId"];
+      readonly tags?: ReadonlyArray<string> | null | undefined;
+    }>,
+    folder: string | null,
+  ) => {
+    let failed = 0;
+    for (const thread of threads) {
+      for (const change of planThreadFolderMove(thread.tags, folder)) {
+        const result = await setThreadTagMutation({
+          environmentId: thread.environmentId,
+          input: { threadId: thread.id, tag: change.tag, tagged: change.tagged },
+        });
+        if (result._tag !== "Success") {
+          failed += 1;
+          break;
+        }
+      }
+    }
+    return failed;
+  };
+
   const pinThread = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
     const result = await sendPin(target, opts);
     if (result._tag === "Success") announce(m(msg("Pinned 1 thread")));
@@ -1075,6 +1108,7 @@ export function useThreadActions() {
     pinThread,
     unpinThread,
     confirmAndUnpinThread,
+    moveThreadsToFolder,
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,

@@ -88,4 +88,32 @@ describe("buildThreadActionMenuItems", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
   });
+
+  it("omits the folder menu when the sidebar shows no folders", () => {
+    const items = buildThreadActionMenuItems(baseState);
+    expect(items.map((item) => item.id)).not.toContain("move-to-folder");
+  });
+
+  it("lists existing folders, a new folder and removal for a thread in a folder", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      folders: { names: ["Connectors", "Propays"], current: "Propays" },
+    });
+    const folderMenu = items.find((item) => item.id === "move-to-folder");
+    expect(folderMenu?.children?.map((child) => [child.id, child.checked ?? false])).toEqual([
+      ["folder-move:Connectors", false],
+      ["folder-move:Propays", true],
+      ["folder-new", false],
+      ["folder-remove", false],
+    ]);
+  });
+
+  it("offers only a new folder to a loose thread when no folder exists", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      folders: { names: [], current: null },
+    });
+    const folderMenu = items.find((item) => item.id === "move-to-folder");
+    expect(folderMenu?.children?.map((child) => child.id)).toEqual(["folder-new"]);
+  });
 });
