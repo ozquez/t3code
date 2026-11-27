@@ -21,6 +21,7 @@ import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/rela
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
+import DESKTOP_FORK_IDENTITY from "../apps/desktop/fork-identity.json" with { type: "json" };
 import gnomeCaptureBundle from "../apps/desktop/gnome-extension/bundle.json" with { type: "json" };
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
 
@@ -2803,6 +2804,35 @@ export function resolveDesktopProductName(version: string): string {
     : (desktopPackageJson.productName ?? "T3 Code");
 }
 
+/**
+ * This fork's builds install beside the official app: its own app id, name and link scheme,
+ * and no update feed (no app-update.yml), so an official release never replaces it.
+ */
+export function applyDesktopForkIdentity(build: Record<string, unknown>): Record<string, unknown> {
+  const forkProtocols = (platformConfig: unknown) => {
+    if (typeof platformConfig !== "object" || platformConfig === null) return platformConfig;
+    const { protocols } = platformConfig as { readonly protocols?: unknown };
+    if (!Array.isArray(protocols)) return platformConfig;
+    return {
+      ...platformConfig,
+      protocols: protocols.map((protocol: { readonly schemes?: readonly string[] }) =>
+        protocol.schemes?.includes("t3code") === true
+          ? { name: DESKTOP_FORK_IDENTITY.productName, schemes: [DESKTOP_FORK_IDENTITY.urlScheme] }
+          : protocol,
+      ),
+    };
+  };
+  return {
+    ...build,
+    appId: DESKTOP_FORK_IDENTITY.appId,
+    productName: DESKTOP_FORK_IDENTITY.productName,
+    artifactName: `${DESKTOP_FORK_IDENTITY.artifactBaseName}-\${version}-\${arch}.\${ext}`,
+    publish: null,
+    ...("mac" in build ? { mac: forkProtocols(build.mac) } : {}),
+    ...("linux" in build ? { linux: forkProtocols(build.linux) } : {}),
+  };
+}
+
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
@@ -3979,21 +4009,23 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     homepage: "https://t3.codes",
     author: "T3 Tools",
     main: "apps/desktop/dist-electron/boot.cjs",
-    build: yield* createBuildConfig(
-      options.platform,
-      options.target,
-      appVersion,
-      options.signed,
-      options.mockUpdates,
-      options.mockUpdateServerPort,
-      macPasskeySigning && macEntitlementsPath
-        ? {
-            entitlementsPath: macEntitlementsPath,
-            provisioningProfilePath: macPasskeySigning.provisioningProfilePath,
-          }
-        : undefined,
-      bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
-      options.arch,
+    build: applyDesktopForkIdentity(
+      yield* createBuildConfig(
+        options.platform,
+        options.target,
+        appVersion,
+        options.signed,
+        options.mockUpdates,
+        options.mockUpdateServerPort,
+        macPasskeySigning && macEntitlementsPath
+          ? {
+              entitlementsPath: macEntitlementsPath,
+              provisioningProfilePath: macPasskeySigning.provisioningProfilePath,
+            }
+          : undefined,
+        bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
+        options.arch,
+      ),
     ),
     dependencies: stageDependencies,
     devDependencies: {

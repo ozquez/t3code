@@ -1,0 +1,10 @@
+{
+  "productName": "T3 Code - ME",
+  "appId": "dev.ozquez.t3code-me",
+  "developmentAppId": "dev.ozquez.t3code-me.dev",
+  "homeDirectoryName": ".t3-me",
+  "userDataDirectoryName": "t3code-me",
+  "developmentUserDataDirectoryName": "t3code-me-dev",
+  "urlScheme": "t3code-me",
+  "artifactBaseName": "T3-Code-ME"
+}

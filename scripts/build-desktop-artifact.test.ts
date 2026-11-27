@@ -29,6 +29,7 @@ import {
   BuildCommandFailedError,
   parseWslRuntimeArchiveMembers,
   readWorkspaceConfig,
+  applyDesktopForkIdentity,
   createBuildConfig,
   DESKTOP_FILE_EXCLUSIONS,
   InvalidMacPasskeyRpDomainError,
@@ -547,6 +548,41 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           releaseType: "release",
         },
       ]);
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("gives fork builds their own identity, link scheme and no update feed", () =>
+    Effect.gen(function* () {
+      const release = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.0.33",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      const fork = applyDesktopForkIdentity(release) as {
+        readonly appId: string;
+        readonly productName: string;
+        readonly artifactName: string;
+        readonly publish: unknown;
+        readonly mac: { readonly protocols: ReadonlyArray<{ readonly schemes: string[] }> };
+      };
+      assert.strictEqual(fork.appId, "dev.ozquez.t3code-me");
+      assert.strictEqual(fork.productName, "T3 Code - ME");
+      assert.strictEqual(fork.artifactName, "T3-Code-ME-${version}-${arch}.${ext}");
+      assert.isNull(fork.publish);
+      assert.deepStrictEqual(
+        fork.mac.protocols.map((protocol) => protocol.schemes),
+        [["t3code-me"], ["http", "https"]],
+      );
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
