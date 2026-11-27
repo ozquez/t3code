@@ -13,8 +13,12 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
-import { threadFolderName } from "@t3tools/client-runtime/state/thread-folders";
 import {
+  threadFolderName,
+  threadFolderSegments,
+} from "@t3tools/client-runtime/state/thread-folders";
+import {
+  Fragment,
   memo,
   useEffect,
   useRef,
@@ -94,10 +98,13 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
-  // The sidebar folder (a `folder:<name>` tag) the thread sits in, shown while folders are on.
+  // The sidebar folder (a `folder:<path>` tag) the thread sits in, one crumb per level,
+  // shown while folders are on.
   const sidebarFoldersEnabled = useClientSettings((settings) => settings.sidebarFoldersEnabled);
   const activeThreadTags = useQuietThreadShell(activeThreadRef)?.tags;
-  const activeFolderName = sidebarFoldersEnabled ? threadFolderName(activeThreadTags) : null;
+  const activeFolderPath = sidebarFoldersEnabled ? threadFolderName(activeThreadTags) : null;
+  const activeFolderSegments =
+    activeFolderPath === null ? [] : threadFolderSegments(activeFolderPath);
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -303,22 +310,22 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        {activeFolderName !== null ? (
-          <>
+        {activeFolderSegments.map((segment, index) => (
+          <Fragment key={activeFolderSegments.slice(0, index + 1).join("/")}>
             <WorkspaceBreadcrumbItem className="shrink">
               <span
                 data-testid="chat-header-thread-folder"
                 className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground"
               >
-                <FolderIcon aria-hidden className="size-3.5 shrink-0" />
-                <WorkspaceBreadcrumbText>{activeFolderName}</WorkspaceBreadcrumbText>
+                {index === 0 ? <FolderIcon aria-hidden className="size-3.5 shrink-0" /> : null}
+                <WorkspaceBreadcrumbText>{segment}</WorkspaceBreadcrumbText>
               </span>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
-          </>
-        ) : null}
+          </Fragment>
+        ))}
         {parentThreadLink ? (
           <>
             <WorkspaceBreadcrumbItem>

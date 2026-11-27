@@ -104,7 +104,25 @@ describe("buildThreadActionMenuItems", () => {
       ["folder-move:Connectors", false],
       ["folder-move:Propays", true],
       ["folder-new", false],
+      ["folder-new-sub", false],
       ["folder-remove", false],
+    ]);
+  });
+
+  it("lists nested folders by their path and offers a subfolder of the current folder", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      folders: { names: ["Data", "Data/Ingest"], current: "Data/Ingest" },
+    });
+    const folderMenu = items.find((item) => item.id === "move-to-folder");
+    expect(
+      folderMenu?.children?.map((child) => [child.id, child.label, child.checked ?? false]),
+    ).toEqual([
+      ["folder-move:Data", "Data", false],
+      ["folder-move:Data/Ingest", "Data / Ingest", true],
+      ["folder-new", "New folder…", false],
+      ["folder-new-sub", "New subfolder in Data / Ingest…", false],
+      ["folder-remove", "Remove from folder", false],
     ]);
   });
 

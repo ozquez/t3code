@@ -499,6 +499,9 @@ type SortableThreadRowBag = Pick<
   "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
 >;
 
+// Scale classes, so each folder level indents the row by one step.
+const FOLDER_DEPTH_INDENT = ["pl-4", "pl-8", "pl-12", "pl-16"] as const;
+
 export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
 
@@ -610,8 +613,8 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's environment and PR line under it.
   variant: "card" | "slim" | "folder" | "folder-multiline";
   navigationParent?: string | undefined;
-  /** Inside a user folder of a project folder, so the row indents one more level. */
-  nested?: boolean | undefined;
+  /** Levels of user folders it sits in inside its project folder; each indents the row. */
+  folderDepth?: number | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -1347,7 +1350,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
-          props.nested && "pl-4",
+          props.folderDepth ? FOLDER_DEPTH_INDENT[Math.min(props.folderDepth, 4) - 1] : null,
           sortable?.isDragging && "relative z-20",
         )}
       >

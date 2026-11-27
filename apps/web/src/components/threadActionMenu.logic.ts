@@ -1,5 +1,6 @@
 import type { ContextMenuItem } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import { threadFolderLabel } from "@t3tools/client-runtime/state/thread-folders";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
@@ -23,6 +24,7 @@ export type ThreadActionMenuId =
   | "move-to-folder"
   | `folder-move:${string}`
   | "folder-new"
+  | "folder-new-sub"
   | "folder-remove"
   | "rename"
   | "regenerate-title"
@@ -131,7 +133,10 @@ export interface ThreadActionMenuState {
   readonly canShareWithGuest?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
-  /** Sidebar folders of the thread's project; absent where the sidebar shows no folders. */
+  /**
+   * Sidebar folder paths (`Data/Ingest`) of the thread's project, parents first; absent where
+   * the sidebar shows no folders.
+   */
   readonly folders?: {
     readonly names: ReadonlyArray<string>;
     readonly current: string | null;
@@ -242,7 +247,7 @@ export function buildThreadActionMenuItems(
             children: [
               ...state.folders.names.map((name) => ({
                 id: `folder-move:${name}` as const,
-                label: name,
+                label: threadFolderLabel(name),
                 checked: name === state.folders?.current,
               })),
               {
@@ -251,7 +256,17 @@ export function buildThreadActionMenuItems(
                 separatorBefore: state.folders.names.length > 0,
               },
               ...(state.folders.current !== null
-                ? [{ id: "folder-remove" as const, label: resolve(msg("Remove from folder")) }]
+                ? [
+                    {
+                      id: "folder-new-sub" as const,
+                      label: resolve(
+                        msg("New subfolder in {folder}…", {
+                          folder: threadFolderLabel(state.folders.current),
+                        }),
+                      ),
+                    },
+                    { id: "folder-remove" as const, label: resolve(msg("Remove from folder")) },
+                  ]
                 : []),
             ],
           },

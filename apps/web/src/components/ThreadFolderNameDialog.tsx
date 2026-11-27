@@ -2,8 +2,9 @@ import { useEffect, useId, useState } from "react";
 import { T, useGT } from "gt-react";
 import { create } from "zustand";
 import {
-  MAX_THREAD_FOLDER_NAME_LENGTH,
   normalizeThreadFolderName,
+  threadFolderLabel,
+  threadFolderNameMaxLength,
 } from "@t3tools/client-runtime/state/thread-folders";
 
 import { Button } from "./ui/button";
@@ -18,23 +19,36 @@ import {
   DialogFooter,
 } from "./ui/dialog";
 
-type FolderNameRequest = {
+type FolderNameOptions = {
   readonly mode: "create" | "rename";
-  readonly initialName: string;
+  readonly initialName?: string;
+  /** The folder path the name goes under; null or absent for a top-level folder. */
+  readonly parent?: string | null;
+  /** Characters the folder's subfolder paths add after its name, which must still fit. */
+  readonly reservedLength?: number;
+};
+type FolderNameRequest = Required<FolderNameOptions> & {
   readonly resolve: (name: string | null) => void;
 };
 const useRequest = create<{ request: FolderNameRequest | null }>(() => ({ request: null }));
 
-/** Asks for a sidebar folder name; resolves null when the dialog is dismissed. */
+/**
+ * Asks for a sidebar folder name (one path segment, no `/`); resolves null when the dialog
+ * is dismissed.
+ */
 export function requestThreadFolderName(
-  options: { readonly mode: "create" | "rename"; readonly initialName?: string } = {
-    mode: "create",
-  },
+  options: FolderNameOptions = { mode: "create" },
 ): Promise<string | null> {
   useRequest.getState().request?.resolve(null);
   return new Promise((resolve) =>
     useRequest.setState({
-      request: { mode: options.mode, initialName: options.initialName ?? "", resolve },
+      request: {
+        mode: options.mode,
+        initialName: options.initialName ?? "",
+        parent: options.parent ?? null,
+        reservedLength: options.reservedLength ?? 0,
+        resolve,
+      },
     }),
   );
 }
@@ -57,6 +71,7 @@ function ThreadFolderNameDialog(props: { request: FolderNameRequest }) {
   const id = useId();
   const [name, setName] = useState(props.request.initialName);
   const [error, setError] = useState<string | null>(null);
+  const { parent, reservedLength } = props.request;
   const isRename = props.request.mode === "rename";
   return (
     <Dialog
@@ -70,11 +85,11 @@ function ThreadFolderNameDialog(props: { request: FolderNameRequest }) {
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            const normalized = normalizeThreadFolderName(name);
+            const normalized = normalizeThreadFolderName(name, parent, reservedLength);
             if (normalized === null) {
               setError(
-                gt("Enter a folder name of 1 to {max} characters.", {
-                  max: MAX_THREAD_FOLDER_NAME_LENGTH,
+                gt("Enter a folder name of 1 to {max} characters, without “/”.", {
+                  max: threadFolderNameMaxLength(parent, reservedLength),
                 }),
               );
               return;
@@ -83,7 +98,15 @@ function ThreadFolderNameDialog(props: { request: FolderNameRequest }) {
           }}
         >
           <DialogHeader>
-            <DialogTitle>{isRename ? <T>Rename folder</T> : <T>New folder</T>}</DialogTitle>
+            <DialogTitle>
+              {isRename ? (
+                <T>Rename folder</T>
+              ) : parent !== null ? (
+                gt("New subfolder in {folder}", { folder: threadFolderLabel(parent) })
+              ) : (
+                <T>New folder</T>
+              )}
+            </DialogTitle>
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-2">

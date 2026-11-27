@@ -1,7 +1,7 @@
 /**
- * Drag and drop between user folders (`folder:<name>` thread tags) inside project folders.
- * A drop target is a folder row, a project folder row, or a thread row; each stands for
- * one folder of one project, or for no folder (`null`).
+ * Drag and drop between user folders (`folder:<path>` thread tags) inside project folders.
+ * A drop target is a folder or subfolder row, a project folder row, or a thread row; each
+ * stands for one folder path of one project, or for no folder (`null`).
  */
 
 export interface SidebarFolderDropTarget {
@@ -13,16 +13,19 @@ export function projectFolderDropId(projectKey: string) {
   return `sidebar-folder-drop:${JSON.stringify([projectKey])}`;
 }
 
-export function threadFolderDropId(projectKey: string, name: string) {
-  return `sidebar-folder-drop:${JSON.stringify([projectKey, name])}`;
+export function threadFolderDropId(projectKey: string, path: string) {
+  return `sidebar-folder-drop:${JSON.stringify([projectKey, path])}`;
 }
 
-/** Drop targets of the rendered project folders, keyed by droppable id. */
+/**
+ * Drop targets of the rendered project folders, keyed by droppable id. `threadFolders` lists
+ * every folder and subfolder with its own threads.
+ */
 export function buildSidebarFolderDropTargets<TThread>(
   projectFolders: ReadonlyArray<{
     readonly group: { readonly projectKey: string };
     readonly threadFolders: ReadonlyArray<{
-      readonly name: string;
+      readonly path: string;
       readonly allThreads: ReadonlyArray<TThread>;
     }>;
     readonly threads: ReadonlyArray<TThread>;
@@ -36,8 +39,8 @@ export function buildSidebarFolderDropTargets<TThread>(
     targets.set(projectFolderDropId(projectKey), loose);
     for (const thread of projectFolder.threads) targets.set(keyOf(thread), loose);
     for (const threadFolder of projectFolder.threadFolders) {
-      const target = { projectKey, folder: threadFolder.name };
-      targets.set(threadFolderDropId(projectKey, threadFolder.name), target);
+      const target = { projectKey, folder: threadFolder.path };
+      targets.set(threadFolderDropId(projectKey, threadFolder.path), target);
       for (const thread of threadFolder.allThreads) targets.set(keyOf(thread), target);
     }
   }

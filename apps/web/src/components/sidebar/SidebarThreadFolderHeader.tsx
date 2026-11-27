@@ -7,50 +7,61 @@ import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { threadFolderDropId } from "./threadFolderDrop";
 
-/** Open/closed preference key for a user folder inside a project folder. */
-export function threadFolderExpansionKey(projectKey: string, name: string) {
-  return `thread-folder:${projectKey}:${name}`;
+/** Open/closed preference key for a user folder (by path) inside a project folder. */
+export function threadFolderExpansionKey(projectKey: string, path: string) {
+  return `thread-folder:${projectKey}:${path}`;
 }
 
-/** The user folder's sidebar tree row; its thread rows name it as their parent. */
-export function threadFolderRowId(projectKey: string, name: string) {
-  return `thread-folder:${projectKey}:${name}`;
+/** The user folder's sidebar tree row; its thread and subfolder rows name it as their parent. */
+export function threadFolderRowId(projectKey: string, path: string) {
+  return `thread-folder:${projectKey}:${path}`;
 }
+
+// Scale classes, so each subfolder level indents one step.
+const FOLDER_DEPTH_INDENT = ["", "pl-4", "pl-8", "pl-12"] as const;
 
 /**
- * A user folder inside a boring sidebar project folder. It is a `folder:<name>` thread
- * tag, so it lists the project's active threads that carry it. The count shows while closed.
+ * A user folder or subfolder inside a boring sidebar project folder. It is a `folder:<path>`
+ * thread tag, so it lists the project's active threads that carry it, after its subfolders.
+ * The count of threads in it and its subfolders shows while closed.
  */
 export const SidebarThreadFolderHeader = memo(function SidebarThreadFolderHeader(props: {
   projectKey: string;
+  path: string;
   name: string;
+  /** 0 for a top-level folder. */
+  depth: number;
   collapsed: boolean;
   threadCount: number;
   navigationParent: string;
-  onToggle: (projectKey: string, name: string) => void;
+  onToggle: (projectKey: string, path: string) => void;
   onContextMenu: (
     projectKey: string,
-    name: string,
+    path: string,
     position: { x: number; y: number },
     source: ContextMenuSource,
   ) => void;
 }) {
-  const { projectKey, name, collapsed } = props;
+  const { projectKey, path, name, collapsed } = props;
   // A dragged thread dropped here moves into this folder.
-  const { setNodeRef, isOver } = useDroppable({ id: threadFolderDropId(projectKey, name) });
+  const { setNodeRef, isOver } = useDroppable({ id: threadFolderDropId(projectKey, path) });
   return (
-    <li ref={setNodeRef} data-testid="sidebar-thread-folder" className="list-none">
+    <li
+      ref={setNodeRef}
+      data-testid="sidebar-thread-folder"
+      className={cn("list-none", FOLDER_DEPTH_INDENT[Math.min(props.depth, 3)])}
+    >
       <button
         type="button"
-        data-sidebar-row={threadFolderRowId(projectKey, name)}
+        data-sidebar-row={threadFolderRowId(projectKey, path)}
         data-sidebar-parent={props.navigationParent}
         aria-expanded={!collapsed}
-        onClick={() => props.onToggle(projectKey, name)}
+        onClick={() => props.onToggle(projectKey, path)}
         onContextMenu={(event) => {
           event.preventDefault();
           props.onContextMenu(
             projectKey,
-            name,
+            path,
             { x: event.clientX, y: event.clientY },
             contextMenuSourceOf(event),
           );
