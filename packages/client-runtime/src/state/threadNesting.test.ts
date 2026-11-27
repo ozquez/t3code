@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadNesting, flattenNestedThread, threadNestParentId } from "./threadNesting";
+import { buildThreadNesting, flattenNestedThread, threadNestParentId } from "./threadNesting.ts";
 
 type Thread = { readonly key: string; readonly parent: string | null };
 const thread = (key: string, parent: string | null = null): Thread => ({ key, parent });

@@ -306,7 +306,7 @@ import {
   flattenNestedThread,
   threadNestParentId,
   type NestedThreadRow,
-} from "./sidebar/threadNesting";
+} from "@t3tools/client-runtime/state/thread-nesting";
 import {
   forgetThreadFolder,
   rememberThreadFolder,
