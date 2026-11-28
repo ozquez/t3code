@@ -10,18 +10,20 @@ import { describe, expect, it } from "vite-plus/test";
 import { makeThreadShellFixture } from "../../test-fixtures";
 import type { ThreadListV2ListItem, ThreadListV2ThreadListItem } from "./threadListV2";
 import {
-  buildThreadListV2FolderDropTargets,
   buildThreadListV2FolderMenuAction,
   buildThreadListV2ThreadFolderRowActions,
   groupThreadListV2Folders,
   threadFolderNewThreadProject,
-  resolveThreadListV2FolderDropHighlight,
-  threadListV2FolderDropIdOf,
   threadListV2RowAt,
   threadListFolderCollapseKey,
   threadListV2TreeInset,
   threadListV2TreeMetrics,
 } from "./threadListFolders";
+import {
+  buildThreadListV2FolderDropTargets,
+  resolveThreadListV2FolderDropHighlight,
+  threadListV2FolderDropIdOf,
+} from "./threadListFolderDrop";
 
 const environmentId = EnvironmentId.make("environment-test");
 const projectA = ProjectId.make("project-a");

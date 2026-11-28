@@ -22,8 +22,8 @@ import type { ThreadListV2ListItem } from "./threadListV2";
 import {
   buildThreadListV2FolderDropTargets,
   resolveThreadListV2FolderDropHighlight,
-  threadListV2RowAt,
-} from "./threadListFolders";
+} from "./threadListFolderDrop";
+import { threadListV2RowAt } from "./threadListFolders";
 
 /**
  * Drag and drop of thread rows between Sidebar folders on mobile. Pressing a row and holding
